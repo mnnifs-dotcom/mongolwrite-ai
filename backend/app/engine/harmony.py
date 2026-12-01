@@ -214,7 +214,63 @@ def is_broken_case_form(word: str) -> bool:
         return True
     if len(folded) >= 4 and folded.endswith("ыг") and folded[-3] in "гжшч":
         return True
+    if _kept_connecting_l_case(folded):
+        return True
     return False
+
+
+_DOUBLE_L_CASE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("лэлээр", "ллээр"),
+    ("лэлээс", "ллээс"),
+    ("лэлийн", "ллийн"),
+    ("лэлийг", "ллийг"),
+    ("лэлээ", "ллээ"),
+    ("лалаар", "ллаар"),
+    ("лалаас", "ллаас"),
+    ("лалын", "ллын"),
+    ("лалыг", "ллыг"),
+    ("лалаа", "ллаа"),
+    ("лолоор", "ллоор"),
+    ("лолоос", "ллоос"),
+    ("лөлөөр", "ллөөр"),
+    ("лөлөөс", "ллөөс"),
+)
+
+
+def _kept_connecting_l_case(folded: str) -> str | None:
+    """тэмүүлэлээр → тэмүүллээр when stem before -лэл/-лал ends in a vowel."""
+    for wrong, right in _DOUBLE_L_CASE_PAIRS:
+        if not folded.endswith(wrong) or len(folded) <= len(wrong) + 1:
+            continue
+        head = folded[: -len(wrong)]
+        if head and head[-1:] in "аэиоуөүяёеюы":
+            return head + right
+    return None
+
+
+def suggest_double_l_case(word: str, dictionary: DictionaryProvider) -> str | None:
+    """Vowel + лал/лэл: connecting vowel drops before vowel-initial case (мэдээллээр)."""
+    folded = word.casefold()
+    candidate = _kept_connecting_l_case(folded)
+    if not candidate or candidate == folded:
+        return None
+    # Base noun: тэмүү + лэл / мэдээ + лэл / дараа + лал
+    for wrong, _right in _DOUBLE_L_CASE_PAIRS:
+        if folded.endswith(wrong):
+            base = folded[: -len(wrong)] + wrong[:3]
+            break
+    else:
+        return None
+    if (
+        dictionary.contains(candidate)
+        or dictionary.in_wordlist(candidate)
+        or dictionary.contains(base)
+        or dictionary.in_wordlist(base)
+        or dictionary.wiki_frequency(base) > 0
+        or dictionary.wiki_frequency(candidate) > 0
+    ):
+        return candidate
+    return None
 
 
 def drops_stem_i_before_cluster(original: str, candidate: str) -> bool:
@@ -386,6 +442,9 @@ def _peel_harmonic_suffix(folded: str) -> str | None:
 def is_regular_inflection(word: str, dictionary: DictionaryProvider) -> bool:
     """Known stem plus one or more matching school suffixes (усны, усанд, биеийнхээ)."""
     folded = word.casefold()
+    # Keep-vowel …лэлээр / …лалаар is not a valid peel of a known …лэл/…лал stem.
+    if _kept_connecting_l_case(folded):
+        return False
     if _lah_correct_form(folded, dictionary) == folded:
         return True
     if _kept_x_reflexive(folded, dictionary):
