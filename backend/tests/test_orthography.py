@@ -495,6 +495,23 @@ def test_correct_orthography_is_kept() -> None:
         assert word not in originals
 
 
+def test_double_l_case_after_vowel_lel() -> None:
+    """тэмүүлэлээр / мэдээлэлээр: connecting vowel drops → …ллээр."""
+    assert suggestion("тэмүүлэлээр", "double_l_case") == "тэмүүллээр"
+    assert suggestion("мэдээлэлээр", "double_l_case") == "мэдээллээр"
+    assert suggestion("мэдээлэлийн", "double_l_case") == "мэдээллийн"
+    assert suggestion("дараалалаар", "double_l_case") == "дарааллаар"
+    assert suggestion("ангилалаар", "double_l_case") == "ангиллаар"
+
+
+def test_double_l_case_keeps_consonant_stems() -> None:
+    """чиглэлээр, үндэслэлээр: stem before -лэл ends in a consonant — keep."""
+    for word in ("чиглэлээр", "үндэслэлээр", "шинэчлэлээр", "уламжлалаар", "саналаар"):
+        assert "double_l_case" not in rule_ids(word), word
+        originals = {item.original_text.casefold() for item in engine.check(word)}
+        assert word not in originals, word
+
+
 def test_spoken_chih_becomes_literary() -> None:
     """toli §37: явчих→явчхаад; spoken явчаад and non-standard явчихаад both fix."""
     from app.engine.harmony import suggest_chih_spoken

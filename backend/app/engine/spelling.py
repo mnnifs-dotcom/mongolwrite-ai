@@ -26,6 +26,7 @@ from app.engine.harmony import (
     suggest_palatal_case,
     suggest_plural_harmony,
     suggest_short_case_suffix,
+    suggest_double_l_case,
     suggest_drop_soft_sign,
     suggest_soft_sign_dative,
     suggest_soft_sign_genitive,
@@ -45,6 +46,7 @@ _EXPLANATIONS = {
     "common_misspelling": "Түгээмэл зөв бичгийн алдаа.",
     "suffix_harmony": "Тийн ялгалын нөхцөл эгшгийн эв нэгдлийг дагана.",
     "short_case_suffix": "Тийн ялгалын нөхцөлийн эгшиг урт бичигдэнэ (аас, ээс, оос, өөс).",
+    "double_l_case": "Эгшгээр төгссөн үндэстэй -лал/-лэл дээр эгшигтэй нөхцөл нэмэхэд холбох эгшиг унаж л давтана (тэмүүллээр).",
     "negative_gui": "Үгүйсгэх нөхцөл -гүй-г ү үсгээр бичнэ.",
     "extra_suffix": "Үгийн төгсгөлд илүүц үсэг орсон байна.",
     "unknown_word": "Монгол үг биш, эсвэл буруу бичсэн байна. Засах санал алга.",
@@ -166,6 +168,7 @@ _RULE_FIRST = frozenset(
         "palatal_case",
         "suffix_harmony",
         "short_case_suffix",
+        "double_l_case",
         "plural_harmony",
         "n_plural",
         "n_plural_g",
@@ -212,6 +215,7 @@ _CONTAINS_SCHOOL_RULES = frozenset(
         "n_plural",
         "n_plural_g",
         "negative_gui",
+        "double_l_case",
     }
 )
 
@@ -583,6 +587,9 @@ def _suggest(word: str, dictionary: DictionaryProvider) -> tuple[str, str] | Non
     shortened = suggest_short_case_suffix(word, dictionary)
     if shortened:
         return shortened, "short_case_suffix"
+    double_l = suggest_double_l_case(word, dictionary)
+    if double_l:
+        return double_l, "double_l_case"
     plural = suggest_plural_harmony(word, dictionary)
     if plural:
         return plural, "plural_harmony"

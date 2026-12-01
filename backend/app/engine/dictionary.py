@@ -856,6 +856,18 @@ def _drop_last_i(stem: str) -> str:
     return dropped
 
 
+_VOWELS_CASE = "аэиоуөүяёеюы"
+
+
+def _double_l_case_base(stem: str) -> str | None:
+    """Vowel + лал/лэл/лол/лөл: connecting vowel drops before vowel-initial case → …лл-."""
+    if len(stem) < 4:
+        return None
+    if stem.endswith(("лал", "лэл", "лол", "лөл")) and stem[-4] in _VOWELS_CASE:
+        return stem[:-3] + "лл"
+    return None
+
+
 def _case_forms(stem: str) -> set[str]:
     vowel = _last_vowel(stem)
     if not stem[-1].isalpha():
@@ -882,9 +894,13 @@ def _case_forms(stem: str) -> set[str]:
         suffixes = tuple(
             "ийн" if item == "ын" else "ийг" if item == "ыг" else item for item in suffixes
         )
+    double_l = _double_l_case_base(stem)
     forms: set[str] = set()
     for suffix in suffixes:
-        base = _drop_last_i(stem) if suffix[:1] in "аэиоуөүяёеюы" else stem
+        if suffix[:1] in _VOWELS_CASE and double_l:
+            forms.add(double_l + suffix)
+            continue
+        base = _drop_last_i(stem) if suffix[:1] in _VOWELS_CASE else stem
         forms.add(base + suffix)
     if stem[-1] == "н":
         forms.add(stem + "г")
