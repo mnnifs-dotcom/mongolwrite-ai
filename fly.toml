@@ -1,7 +1,4 @@
-# DEPRECATED — Fly.io app destroyed to stop billing (performance-1x was expensive).
-# Production hosting: Render free — see render.yaml and README.
-# Kept only so old docs/scripts do not recreate a paid performance VM by accident.
-app = "mongolwrite-ai-unused"
+app = "mongolwrite-ai"
 primary_region = "nrt"
 
 [build]
@@ -20,7 +17,11 @@ primary_region = "nrt"
   min_machines_running = 0
   processes = ["app"]
 
+  [http_service.http_options]
+    idle_timeout = 300
+    read_timeout = 300
+
 [[vm]]
-  memory = "256mb"
+  memory = "2gb"
   cpu_kind = "shared"
   cpus = 1
