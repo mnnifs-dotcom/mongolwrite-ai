@@ -1,12 +1,43 @@
+# Render FREE only — do not select paid plans / do not click Upgrade.
+# Dashboard: New → Web Service → Docker → Instance type = Free
+# Or Blueprint → Apply, then confirm each service plan is Free.
+
 services:
   - type: web
     name: mongolwrite-ai
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: APP_ENV
         value: production
       - key: PYTHONUNBUFFERED
         value: "1"
+      - key: CHECK_CONCURRENCY
+        value: "1"
+      - key: CHECK_QUEUE_WAIT_SECONDS
+        value: "15"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: CHIMEGE_API_TOKEN
+        sync: false
+      - key: QPAY_CLIENT_ID
+        sync: false
+      - key: QPAY_CLIENT_SECRET
+        sync: false
+      - key: QPAY_INVOICE_CODE
+        sync: false
+      - key: QPAY_BASE_URL
+        sync: false
+      - key: QPAY_CALLBACK_URL
+        sync: false

@@ -36,16 +36,15 @@ docker build -t mongolwrite .
 docker run -p 8080:8080 mongolwrite
 ```
 
-Интернэтэд [Fly.io](https://fly.io) дээр:
+Интернэтэд **үнэгүй** [Render Free](https://render.com):
 
-```bash
-fly auth login
-fly launch --copy-config --yes --now
-```
+1. Dashboard → **New → Web Service** (Upgrade товч бүү дар)
+2. Энэ GitHub repo → Docker → **Instance type = Free**
+3. Secrets нэмээд custom domain залга
 
-Сайтын хаяг: `https://mongolwrite.com`
+Дэлгэрэнгүй: [`scripts/deploy-render.md`](scripts/deploy-render.md)
 
-## Tests
+> Fly.io `performance-1x` төлбөртэй байсан тул устгасан. Карт холбох / Upgrade хийх хэрэггүй.
 
 ## Tests
 

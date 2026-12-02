@@ -12,16 +12,16 @@ from app.core.config import settings
 from app.engine.warmup import keep_warm_loop, warm_now
 
 PUBLIC_HOST = "mongolwrite.com"
+# Serve fly.dev directly (cheap shared VM). Only www → apex.
 LEGACY_HOSTS = frozenset(
     {
-        "mongolwrite-ai.fly.dev",
         "www.mongolwrite.com",
     }
 )
 
 
 class CanonicalHostMiddleware(BaseHTTPMiddleware):
-    """Send legacy hosts to the public mongolwrite.com URL."""
+    """Send www to the public mongolwrite.com URL."""
 
     async def dispatch(self, request: Request, call_next):
         host = (request.headers.get("host") or "").split(":")[0].lower()
