@@ -1516,6 +1516,21 @@ export async function adminChimegeUpdate(body: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error("Chimege тохиргоо хадгалагдаагүй");
+  if (!response.ok) {
+    let detail = "Chimege тохиргоо хадгалагдаагүй";
+    try {
+      const payload = (await response.json()) as {
+        detail?: string | Array<{ msg?: string }>;
+      };
+      if (typeof payload.detail === "string" && payload.detail.trim()) {
+        detail = payload.detail;
+      } else if (Array.isArray(payload.detail) && payload.detail[0]?.msg) {
+        detail = String(payload.detail[0].msg);
+      }
+    } catch {
+      /* keep fallback */
+    }
+    throw new Error(detail);
+  }
   return response.json() as Promise<ChimegeAdminSnapshot>;
 }

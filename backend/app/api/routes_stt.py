@@ -119,8 +119,9 @@ class SttPollResponse(BaseModel):
 
 class ChimegeAdminUpdate(BaseModel):
     token: str | None = Field(default=None, max_length=200)
-    add_prepaid_hours: float | None = Field(default=None, ge=0, le=10_000)
-    set_prepaid_hours: float | None = Field(default=None, ge=0, le=10_000)
+    # Bulk Chimege top-ups can exceed 10k hours; keep a high but finite ceiling.
+    add_prepaid_hours: float | None = Field(default=None, ge=0, le=100_000)
+    set_prepaid_hours: float | None = Field(default=None, ge=0, le=100_000)
     price_mnt_per_hour: float | None = Field(default=None, gt=0, le=1_000_000)
     reset_used: bool = False
     activate_next: bool = False
