@@ -149,6 +149,17 @@ def activate_plan_for_user(
     return set_user_plan(user_id, plan["id"], plan_expires_at=expires)
 
 
+def _find_by_email(users: dict[str, dict[str, Any]], email: str) -> tuple[str, dict[str, Any]] | None:
+    """Return (key, row) for a stored user with the same email (case-insensitive)."""
+    needle = (email or "").strip().casefold()
+    if not needle:
+        return None
+    for key, row in users.items():
+        if str(row.get("email") or "").strip().casefold() == needle:
+            return key, row
+    return None
+
+
 def upsert_google_user(
     *,
     sub: str,
@@ -168,20 +179,36 @@ def upsert_google_user(
             existing["last_login_at"] = now_iso
             row = existing
         else:
-            # First signup: one-time 7-day paid-equivalent trial.
-            trial_expires = (now + timedelta(days=TRIAL_DURATION_DAYS)).isoformat()
-            row = {
-                "id": sub,
-                "email": email,
-                "name": name,
-                "picture": picture,
-                "plan": "trial",
-                "plan_expires_at": trial_expires,
-                "trial_used": True,
-                "created_at": now_iso,
-                "last_login_at": now_iso,
-            }
-            users[sub] = row
+            # Restore orphaned/restored rows that were keyed by email placeholder
+            # after a volume loss — keep paid plan instead of issuing a new trial.
+            orphan = _find_by_email(users, email)
+            if orphan is not None:
+                old_key, old_row = orphan
+                row = dict(old_row)
+                row["id"] = sub
+                row["email"] = email or row.get("email", "")
+                row["name"] = name or row.get("name", "")
+                row["picture"] = picture or row.get("picture", "")
+                row["last_login_at"] = now_iso
+                row["trial_used"] = True
+                if old_key != sub:
+                    users.pop(old_key, None)
+                users[sub] = row
+            else:
+                # First signup: one-time paid-equivalent trial.
+                trial_expires = (now + timedelta(days=TRIAL_DURATION_DAYS)).isoformat()
+                row = {
+                    "id": sub,
+                    "email": email,
+                    "name": name,
+                    "picture": picture,
+                    "plan": "trial",
+                    "plan_expires_at": trial_expires,
+                    "trial_used": True,
+                    "created_at": now_iso,
+                    "last_login_at": now_iso,
+                }
+                users[sub] = row
         _save(users)
         return dict(row)
 

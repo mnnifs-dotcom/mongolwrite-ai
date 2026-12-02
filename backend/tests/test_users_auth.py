@@ -31,6 +31,48 @@ def test_upsert_google_user(tmp_path, monkeypatch) -> None:
     assert public_user(second)["email"] == "a@example.com"
 
 
+def test_upsert_merges_restored_email_placeholder(tmp_path, monkeypatch) -> None:
+    """After volume loss, restored rows may use restore:<email> ids — keep plan on Google login."""
+    import json
+
+    monkeypatch.setattr("app.core.users.persist_dir", lambda: tmp_path)
+    placeholder = "restore:paid@example.com"
+    (tmp_path / "users.json").write_text(
+        json.dumps(
+            {
+                "users": {
+                    placeholder: {
+                        "id": placeholder,
+                        "email": "paid@example.com",
+                        "name": "Paid User",
+                        "picture": "",
+                        "plan": "pro_3m",
+                        "plan_expires_at": "2099-06-01T00:00:00+00:00",
+                        "trial_used": True,
+                        "created_at": "2026-09-01T00:00:00+00:00",
+                        "last_login_at": "2026-09-01T00:00:00+00:00",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    merged = upsert_google_user(
+        sub="google-real-sub",
+        email="paid@example.com",
+        name="Paid User",
+        picture="",
+    )
+    assert merged["id"] == "google-real-sub"
+    assert merged["plan"] == "pro_3m"
+    assert merged["plan_expires_at"].startswith("2099-06-01")
+    raw = json.loads((tmp_path / "users.json").read_text(encoding="utf-8"))
+    assert placeholder not in raw["users"]
+    assert "google-real-sub" in raw["users"]
+    again = upsert_google_user(sub="google-real-sub", email="paid@example.com", name="Paid User")
+    assert again["plan"] == "pro_3m"
+
+
 def test_trial_expires_to_free(tmp_path, monkeypatch) -> None:
     from datetime import datetime, timedelta, timezone
 
