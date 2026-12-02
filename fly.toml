@@ -1,4 +1,7 @@
-app = "mongolwrite-ai"
+# DEPRECATED — Fly.io app destroyed to stop billing (performance-1x was expensive).
+# Production hosting: Render free — see render.yaml and README.
+# Kept only so old docs/scripts do not recreate a paid performance VM by accident.
+app = "mongolwrite-ai-unused"
 primary_region = "nrt"
 
 [build]
@@ -6,29 +9,18 @@ primary_region = "nrt"
 
 [env]
   APP_ENV = "production"
-  # performance-1x: dedicated CPU — raise concurrency safely.
-  CHECK_CONCURRENCY = "4"
-  CHECK_QUEUE_WAIT_SECONDS = "20"
-  # REDIS_URL set via `fly secrets` when Upstash Redis is attached.
+  CHECK_CONCURRENCY = "1"
+  CHECK_QUEUE_WAIT_SECONDS = "15"
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "off"
+  auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 1
+  min_machines_running = 0
   processes = ["app"]
 
-  # Long STT uploads (up to 40MB) need more than the default ~60s idle window.
-  [http_service.http_options]
-    idle_timeout = 600
-    read_timeout = 600
-
-[[mounts]]
-  source = "mongolwrite_data"
-  destination = "/app/data/persist"
-
 [[vm]]
-  memory = "4gb"
-  cpu_kind = "performance"
+  memory = "256mb"
+  cpu_kind = "shared"
   cpus = 1
