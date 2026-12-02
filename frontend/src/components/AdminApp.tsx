@@ -37,11 +37,15 @@ import {
   adminFeedbackPurgeTests,
   adminChimegeGet,
   adminChimegeUpdate,
+  adminPaymentRestoreClearUnclaimed,
+  adminPaymentRestoreGet,
+  adminPaymentRestoreImport,
   type AdminAddedWord,
   type AdminFeedbackItem,
   type AdminUser,
   type AdminUsersPage,
   type ChimegeAdminSnapshot,
+  type PaymentRestoreAdminSnapshot,
   type FailedLawItem,
   type HunspellCandidate,
   type LegalBotStatus,
@@ -69,6 +73,7 @@ type AdminSection =
   | "users"
   | "legal"
   | "chimege"
+  | "restore"
   | "health";
 
 const PAGE_SIZE = 400;
@@ -205,6 +210,9 @@ export function AdminApp() {
   const [chimegeBusy, setChimegeBusy] = useState(false);
   const [chimegeSlotIndex, setChimegeSlotIndex] = useState<number | null>(null);
   const [chimegeTopupHours, setChimegeTopupHours] = useState("");
+  const [restoreSnap, setRestoreSnap] = useState<PaymentRestoreAdminSnapshot | null>(null);
+  const [restoreText, setRestoreText] = useState("");
+  const [restoreBusy, setRestoreBusy] = useState(false);
 
   const applyOverview = useCallback((next: SiteOverview) => {
     setOverview(next);
@@ -424,12 +432,69 @@ export function AdminApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authed, section]);
 
+  useEffect(() => {
+    if (!authed || section !== "restore") return;
+    void loadRestore();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authed, section]);
+
   async function loadChimege() {
     try {
       const next = await adminChimegeGet();
       setChimege(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Chimege уншигдсангүй");
+    }
+  }
+
+  async function loadRestore() {
+    try {
+      const next = await adminPaymentRestoreGet();
+      setRestoreSnap(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Сэргээх жагсаалт уншигдсангүй");
+    }
+  }
+
+  async function saveRestore(event: FormEvent, replace: boolean) {
+    event.preventDefault();
+    if (!restoreText.trim()) {
+      setError("Дансны жагсаалт хоосон байна");
+      return;
+    }
+    setRestoreBusy(true);
+    setError(null);
+    try {
+      const next = await adminPaymentRestoreImport({
+        accounts_text: restoreText,
+        replace,
+      });
+      setRestoreSnap(next);
+      setRestoreText("");
+      setStatus(
+        replace
+          ? `Жагсаалтыг шинэчиллээ · ${next.available} боломжтой · ${next.claimed} ашигласан`
+          : `${next.added ?? 0} данс нэмэгдлээ · нийт ${next.count}`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Хадгалж чадсангүй");
+    } finally {
+      setRestoreBusy(false);
+    }
+  }
+
+  async function clearRestoreUnclaimed() {
+    if (!window.confirm("Ашиглаагүй дансуудыг бүгдийг устгах уу?")) return;
+    setRestoreBusy(true);
+    setError(null);
+    try {
+      const next = await adminPaymentRestoreClearUnclaimed();
+      setRestoreSnap(next);
+      setStatus(`Ашиглаагүй данс цэвэрлэгдлээ · үлдсэн ${next.count}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Цэвэрлэж чадсангүй");
+    } finally {
+      setRestoreBusy(false);
     }
   }
 
@@ -1359,6 +1424,11 @@ export function AdminApp() {
       count: lawsRemainingCount || lawsCatalogCount || legalPreview?.trusted_count,
     },
     { id: "chimege", label: "Яриа API" },
+    {
+      id: "restore",
+      label: "Төлбөр сэргээх",
+      count: restoreSnap?.available ?? restoreSnap?.count,
+    },
     { id: "overview", label: "Тойм" },
     { id: "health", label: "Сайтын төлөв" },
   ];
@@ -1664,6 +1734,115 @@ export function AdminApp() {
                   </div>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+
+          {section === "restore" ? (
+            <section className="mw-admin-card">
+              <h2>Өмнөх төлбөр сэргээх · дансны жагсаалт</h2>
+              <p className="mw-muted">
+                QPay-ийн төлсөн дансны дугааруудыг нэг мөрөнд нэгээр буулгана. Хэрэглэгч эхний
+                орнуудыг харж, төгсгөлийн 4 оронгоо оруулбал 3 сарын эрх нээгдэнэ. Нэг данс нэг
+                удаа л ашиглагдана.
+              </p>
+              {restoreSnap ? (
+                <div className="mw-overview-grid" style={{ marginTop: "1rem" }}>
+                  <div className="mw-overview-tile">
+                    <span>Нийт</span>
+                    <strong>{restoreSnap.count.toLocaleString("mn-MN")}</strong>
+                    <em>төгсгөл {restoreSnap.last4_len} орон</em>
+                  </div>
+                  <div className="mw-overview-tile">
+                    <span>Боломжтой</span>
+                    <strong>{restoreSnap.available.toLocaleString("mn-MN")}</strong>
+                    <em>сэргээхэд бэлэн</em>
+                  </div>
+                  <div className="mw-overview-tile">
+                    <span>Ашигласан</span>
+                    <strong>{restoreSnap.claimed.toLocaleString("mn-MN")}</strong>
+                    <em>нэг удаагийн нэхэмжлэл</em>
+                  </div>
+                </div>
+              ) : null}
+
+              <form
+                className="mw-harvest-box"
+                style={{ marginTop: "1rem" }}
+                onSubmit={(event) => void saveRestore(event, false)}
+              >
+                <textarea
+                  value={restoreText}
+                  onChange={(event) => setRestoreText(event.target.value)}
+                  rows={8}
+                  placeholder={"5001234567\n5009876543 Golomt\n…"}
+                />
+                <div className="mw-admin-row">
+                  <button
+                    type="submit"
+                    className="mw-btn-primary"
+                    disabled={restoreBusy || !restoreText.trim()}
+                  >
+                    {restoreBusy ? "Хадгалж байна…" : "Нэмэх"}
+                  </button>
+                  <button
+                    type="button"
+                    className="mw-btn"
+                    disabled={restoreBusy || !restoreText.trim()}
+                    onClick={(event) => void saveRestore(event, true)}
+                  >
+                    Орлуулах (ашиглаагүйг солих)
+                  </button>
+                  <button
+                    type="button"
+                    className="mw-btn"
+                    disabled={restoreBusy || !(restoreSnap?.available)}
+                    onClick={() => void clearRestoreUnclaimed()}
+                  >
+                    Ашиглаагүйг цэвэрлэх
+                  </button>
+                </div>
+              </form>
+
+              {restoreSnap?.items?.length ? (
+                <div className="mw-table-wrap" style={{ marginTop: "1.25rem" }}>
+                  <table className="mw-table">
+                    <thead>
+                      <tr>
+                        <th>Данс</th>
+                        <th>Маск</th>
+                        <th>Тэмдэглэл</th>
+                        <th>Төлөв</th>
+                        <th>Хэрэглэгч</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {restoreSnap.items.map((row) => (
+                        <tr key={row.id}>
+                          <td>
+                            <code>{row.account_number}</code>
+                          </td>
+                          <td>{row.masked}</td>
+                          <td>{row.note || "—"}</td>
+                          <td>{row.available ? "Боломжтой" : "Ашигласан"}</td>
+                          <td>
+                            {row.claimed_email || row.claimed_by || "—"}
+                            {row.claimed_at ? (
+                              <>
+                                <br />
+                                <span className="mw-muted">{formatWhen(row.claimed_at)}</span>
+                              </>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="mw-muted" style={{ marginTop: "1rem" }}>
+                  Жагсаалт хоосон. Дээр дансны дугааруудыг буулгаад нэмнэ.
+                </p>
+              )}
             </section>
           ) : null}
 

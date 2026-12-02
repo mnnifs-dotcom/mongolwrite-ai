@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from app.core.payment_restore import (
+    LAST4_LEN,
+    admin_replace_accounts,
+    claim_account,
+    last4,
+    list_public_accounts,
+    mask_account,
+    normalize_account,
+    parse_accounts_text,
+)
+from app.core.users import get_user, public_user, upsert_google_user
+from app.main import app
+
+
+def test_normalize_and_mask() -> None:
+    assert normalize_account("5001-234-567") == "5001234567"
+    assert last4("5001234567") == "4567"
+    assert mask_account("5001234567") == "500123" + ("•" * LAST4_LEN)
+    assert LAST4_LEN == 4
+
+
+def test_parse_accounts_text() -> None:
+    rows = parse_accounts_text(
+        """
+        # comment
+        5001234567
+        5009 8765 43 Golomt
+        12
+        5001234567
+        """
+    )
+    assert rows == [("5001234567", ""), ("5009876543", "Golomt")]
+
+
+def test_claim_grants_pro_3m(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("app.core.payment_restore.persist_dir", lambda: tmp_path)
+    monkeypatch.setattr("app.core.users.persist_dir", lambda: tmp_path)
+
+    snap = admin_replace_accounts("5001234567\n50099998888 Note")
+    assert snap["count"] == 2
+    assert snap["available"] == 2
+
+    public = list_public_accounts()
+    assert public["count"] == 2
+    assert all("account_number" not in row for row in public["items"])
+    assert all(row["masked"].endswith("••••") for row in public["items"])
+
+    upsert_google_user(sub="u-restore-1", email="restore@example.com", name="R")
+    target = next(row for row in public["items"] if row["masked"].startswith("500123"))
+    result = claim_account(
+        account_id=target["id"],
+        last_four="4567",
+        user_id="u-restore-1",
+        email="restore@example.com",
+    )
+    assert result["ok"] is True
+    assert result["plan"] == "pro_3m"
+    assert result["user"]["plan"] == "pro_3m"
+    assert result["user"]["is_paid"] is True
+
+    row = get_user("u-restore-1")
+    assert row is not None
+    assert public_user(row)["plan"] == "pro_3m"
+
+    after = list_public_accounts()
+    assert after["count"] == 1
+    assert target["id"] not in {item["id"] for item in after["items"]}
+
+    try:
+        claim_account(
+            account_id=target["id"],
+            last_four="4567",
+            user_id="u-restore-2",
+            email="other@example.com",
+        )
+        raise AssertionError("reuse should fail")
+    except ValueError as exc:
+        assert "ашиглагдсан" in str(exc) or "нээгдсэн" in str(exc)
+
+
+def test_wrong_last4_rejected(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("app.core.payment_restore.persist_dir", lambda: tmp_path)
+    monkeypatch.setattr("app.core.users.persist_dir", lambda: tmp_path)
+    admin_replace_accounts("5001234567")
+    upsert_google_user(sub="u-bad", email="bad@example.com")
+    account_id = list_public_accounts()["items"][0]["id"]
+    try:
+        claim_account(account_id=account_id, last_four="0000", user_id="u-bad")
+        raise AssertionError("wrong last4 should fail")
+    except ValueError as exc:
+        assert "таарахгүй" in str(exc)
+    assert list_public_accounts()["count"] == 1
+    assert get_user("u-bad")["plan"] == "trial"
+
+
+def test_restore_api_flow(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("app.core.payment_restore.persist_dir", lambda: tmp_path)
+    monkeypatch.setattr("app.core.users.persist_dir", lambda: tmp_path)
+    monkeypatch.setattr("app.core.auth.settings.admin_username", "admin")
+    monkeypatch.setattr("app.core.auth.settings.admin_password", "secret")
+    monkeypatch.setattr("app.core.auth.settings.app_env", "development")
+    monkeypatch.setattr(
+        "app.api.routes_auth.settings.google_client_id",
+        "test-client.apps.googleusercontent.com",
+    )
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "sub": "api-restore-1",
+                "email": "api-restore@example.com",
+                "name": "Api",
+                "picture": "",
+            }
+
+    monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())
+
+    client = TestClient(app)
+    login = client.post(
+        "/api/v1/auth/google",
+        json={"access_token": "ya29.fake"},
+        headers={"X-MW-Device-Id": "testdevice99"},
+    )
+    assert login.status_code == 200
+
+    denied = client.get("/api/v1/admin/payment-restore")
+    assert denied.status_code in {401, 403}
+
+    admin_login = client.post(
+        "/api/v1/admin/login",
+        json={"username": "admin", "password": "secret"},
+    )
+    assert admin_login.status_code == 200
+
+    imported = client.post(
+        "/api/v1/admin/payment-restore",
+        json={"accounts_text": "5111222333\n5444555666 Khan", "replace": False},
+    )
+    assert imported.status_code == 200
+    body = imported.json()
+    assert body["count"] == 2
+    assert body["available"] == 2
+
+    listed = client.get(
+        "/api/v1/billing/restore/accounts",
+        headers={"X-MW-Device-Id": "testdevice99"},
+    )
+    assert listed.status_code == 200
+    items = listed.json()["items"]
+    assert len(items) == 2
+    target = next(row for row in items if row["masked"].startswith("511122"))
+
+    bad = client.post(
+        "/api/v1/billing/restore/claim",
+        headers={"X-MW-Device-Id": "testdevice99"},
+        json={"account_id": target["id"], "last4": "0000"},
+    )
+    assert bad.status_code == 400
+
+    ok = client.post(
+        "/api/v1/billing/restore/claim",
+        headers={"X-MW-Device-Id": "testdevice99"},
+        json={"account_id": target["id"], "last4": "2333"},
+    )
+    assert ok.status_code == 200
+    payload = ok.json()
+    assert payload["ok"] is True
+    assert payload["user"]["plan"] == "pro_3m"
+    assert payload["user"]["is_paid"] is True
+
+    again = client.post(
+        "/api/v1/billing/restore/claim",
+        headers={"X-MW-Device-Id": "testdevice99"},
+        json={"account_id": target["id"], "last4": "2333"},
+    )
+    assert again.status_code == 400
+
+    snap = client.get("/api/v1/admin/payment-restore")
+    assert snap.status_code == 200
+    assert snap.json()["claimed"] == 1
+    assert snap.json()["available"] == 1

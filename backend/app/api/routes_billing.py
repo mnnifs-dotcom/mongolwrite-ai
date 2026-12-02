@@ -16,6 +16,7 @@ from app.core.billing import (
     qpay_configured,
     sync_order_payment,
 )
+from app.core.payment_restore import claim_account, list_public_accounts
 from app.core.qpay import QPayError, check_invoice_paid
 from app.core.user_auth import require_user
 
@@ -24,6 +25,11 @@ router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 
 class CheckoutRequest(BaseModel):
     plan_id: Literal["pro_3m", "pro_year"] = "pro_year"
+
+
+class RestoreClaimRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=80)
+    last4: str = Field(min_length=4, max_length=8)
 
 
 class QpayCallbackRequest(BaseModel):
@@ -136,6 +142,30 @@ def billing_order_sync(
         raise HTTPException(status_code=404, detail="Захиалга олдсонгүй")
     synced = sync_order_payment(order)
     return {"order": public_order(synced), "paid": synced.get("status") == "paid"}
+
+
+@router.get("/restore/accounts")
+def billing_restore_accounts(user: Annotated[dict, Depends(require_user)]) -> dict[str, Any]:
+    """Masked bank accounts available for one-time payment restore."""
+    _ = user
+    return list_public_accounts()
+
+
+@router.post("/restore/claim")
+def billing_restore_claim(
+    body: RestoreClaimRequest,
+    user: Annotated[dict, Depends(require_user)],
+) -> dict[str, Any]:
+    """Match last 4 digits of a selected account and grant 3-month access."""
+    try:
+        return claim_account(
+            account_id=body.account_id,
+            last_four=body.last4,
+            user_id=str(user["id"]),
+            email=str(user.get("email") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.api_route("/qpay/callback", methods=["GET", "POST"])

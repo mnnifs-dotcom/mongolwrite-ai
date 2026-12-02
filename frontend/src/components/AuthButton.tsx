@@ -239,6 +239,9 @@ export function AuthButton() {
               <a href="/tolbor" className="mw-auth-upgrade">
                 {user.is_paid && !user.is_trial ? "Хугацаа сунгах" : "Төлбөрийн багц"}
               </a>
+              <a href="/tolbor#restore" className="mw-auth-upgrade">
+                Өмнөх төлбөр сэргээх
+              </a>
               <button type="button" className="mw-btn" onClick={() => void onLogout()} disabled={busy}>
                 Гарах
               </button>

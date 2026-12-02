@@ -1231,6 +1231,130 @@ export async function syncBillingOrder(
   return response.json() as Promise<{ order: BillingOrder; paid: boolean }>;
 }
 
+export type RestoreAccountPublic = {
+  id: string;
+  masked: string;
+  available: boolean;
+};
+
+export type RestoreAccountsResponse = {
+  items: RestoreAccountPublic[];
+  count: number;
+  last4_len: number;
+};
+
+export type RestoreClaimResponse = {
+  ok: boolean;
+  masked: string;
+  plan: string;
+  user: AuthUser;
+  message: string;
+};
+
+export async function fetchRestoreAccounts(): Promise<RestoreAccountsResponse> {
+  const response = await fetch(apiUrl("/api/v1/billing/restore/accounts"), {
+    credentials: "include",
+    headers: authHeaders(),
+  });
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Нэвтэрээд дахин оролдоно уу.");
+    }
+    throw new Error("Дансны жагсаалт уншигдсангүй");
+  }
+  return response.json() as Promise<RestoreAccountsResponse>;
+}
+
+export async function claimRestoreAccount(body: {
+  account_id: string;
+  last4: string;
+}): Promise<RestoreClaimResponse> {
+  const response = await fetch(apiUrl("/api/v1/billing/restore/claim"), {
+    method: "POST",
+    credentials: "include",
+    headers: jsonHeaders(),
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let detail = "Төлбөр сэргээхэд алдаа гарлаа";
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (typeof payload.detail === "string" && payload.detail.trim()) {
+        detail = payload.detail;
+      }
+    } catch {
+      /* keep fallback */
+    }
+    throw new Error(detail);
+  }
+  return response.json() as Promise<RestoreClaimResponse>;
+}
+
+export type PaymentRestoreAdminItem = {
+  id: string;
+  account_number: string;
+  masked: string;
+  note: string;
+  claimed_by: string | null;
+  claimed_email: string | null;
+  claimed_at: string | null;
+  created_at?: string | null;
+  available: boolean;
+};
+
+export type PaymentRestoreAdminSnapshot = {
+  items: PaymentRestoreAdminItem[];
+  count: number;
+  available: number;
+  claimed: number;
+  last4_len: number;
+  updated_at?: string | null;
+  added?: number;
+  ok?: boolean;
+};
+
+export async function adminPaymentRestoreGet(): Promise<PaymentRestoreAdminSnapshot> {
+  const response = await fetch(apiUrl("/api/v1/admin/payment-restore"), {
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error("Сэргээх жагсаалт уншигдсангүй");
+  return response.json() as Promise<PaymentRestoreAdminSnapshot>;
+}
+
+export async function adminPaymentRestoreImport(body: {
+  accounts_text: string;
+  replace?: boolean;
+}): Promise<PaymentRestoreAdminSnapshot> {
+  const response = await fetch(apiUrl("/api/v1/admin/payment-restore"), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let detail = "Дансны жагсаалт хадгалагдаагүй";
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (typeof payload.detail === "string" && payload.detail.trim()) {
+        detail = payload.detail;
+      }
+    } catch {
+      /* keep fallback */
+    }
+    throw new Error(detail);
+  }
+  return response.json() as Promise<PaymentRestoreAdminSnapshot>;
+}
+
+export async function adminPaymentRestoreClearUnclaimed(): Promise<PaymentRestoreAdminSnapshot> {
+  const response = await fetch(apiUrl("/api/v1/admin/payment-restore/clear-unclaimed"), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error("Хоослох амжилтгүй");
+  return response.json() as Promise<PaymentRestoreAdminSnapshot>;
+}
+
 export type SttPublicStatus = {
   enabled: boolean;
   remaining_seconds: number;

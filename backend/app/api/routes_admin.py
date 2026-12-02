@@ -22,6 +22,11 @@ from app.core.feedback import (
     list_feedback,
     purge_test_feedback,
 )
+from app.core.payment_restore import (
+    admin_clear_unclaimed,
+    admin_replace_accounts,
+    admin_snapshot as payment_restore_snapshot,
+)
 from app.core.plans import get_plan, list_plans
 from app.core.users import list_users, set_user_plan
 
@@ -86,6 +91,11 @@ class LexiconRemoveRequest(BaseModel):
 class UserPlanUpdate(BaseModel):
     plan: Literal["free", "pro_3m", "pro_year", "pro"] = "free"
     plan_expires_at: str | None = Field(default=None, max_length=40)
+
+
+class PaymentRestoreImport(BaseModel):
+    accounts_text: str = Field(default="", max_length=500_000)
+    replace: bool = False
 
 
 @router.post("/login")
@@ -530,3 +540,21 @@ def admin_user_clear_devices(user_id: str, _: AdminDep) -> dict[str, Any]:
     from app.core.users import admin_user
 
     return {"ok": True, "user": admin_user(row)}
+
+
+@router.get("/payment-restore")
+def admin_payment_restore_get(_: AdminDep) -> dict[str, Any]:
+    return payment_restore_snapshot()
+
+
+@router.post("/payment-restore")
+def admin_payment_restore_import(body: PaymentRestoreImport, _: AdminDep) -> dict[str, Any]:
+    try:
+        return admin_replace_accounts(body.accounts_text, replace=body.replace)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/payment-restore/clear-unclaimed")
+def admin_payment_restore_clear(_: AdminDep) -> dict[str, Any]:
+    return admin_clear_unclaimed()
