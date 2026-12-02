@@ -25,3 +25,7 @@ primary_region = "nrt"
   memory = "2gb"
   cpu_kind = "shared"
   cpus = 1
+
+[mounts]
+  source = "mw_persist"
+  destination = "/app/data/persist"
