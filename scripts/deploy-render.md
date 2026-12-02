@@ -1,33 +1,40 @@
-# Render free дээр байршуулах
+# Үнэгүй hosting — Render Free (мөнгө төлөхгүй)
 
-Fly.io-ийн `performance-1x` (4GB) 24/7 ажиллаж байсан тул төлбөр их гарч байсан.
-Тэр app-ыг **устгасан**. Одоо үнэгүй [Render](https://render.com) ашиглана.
+Fly.io-ийн үнэтэй VM устгасан. Render дээр **Free** plan сонговол төлбөр гардаггүй.
 
-## 1. Blueprint үүсгэх
+## Чухал
 
-1. https://dashboard.render.com → **New** → **Blueprint**
-2. GitHub repo: `mnnifs-dotcom/mongolwrite-ai`
-3. Branch: `cursor/render-free-hosting-d906` (эсвэл `master` руу merge хийсний дараа)
-4. `render.yaml` олдвол Apply дар
+- Дээрх **Upgrade** товч **ДАРХИЙ** — энэ бол төлбөртэй workspace.
+- Төлбөрийн карт **бүү холбо**. Карт холбоогүй бол хязгаар хэтэрвэл зүгээр л suspend хийнэ, мөнгө нэхэхгүй.
+- Compute plan = **Free** (0.1 CPU / 512 MB). Starter/Standard биш.
 
-## 2. Secrets (Environment)
+## Алхам (Blueprint биш — шууд Web Service)
 
-Render service → Environment дээр дараахыг нэм:
+1. https://dashboard.render.com → **New** → **Web Service** (Blueprint биш ч болно)
+2. GitHub: `mnnifs-dotcom/mongolwrite-ai` → **Connect**
+3. Тохиргоо:
+   - **Name:** `mongolwrite-ai`
+   - **Language / Runtime:** Docker
+   - **Branch:** `cursor/render-free-hosting-d906`
+   - **Region:** Singapore (эсвэл ойр)
+   - **Instance type / Plan:** **Free** ← энд л сонго
+4. **Create Web Service**
+5. Environment (optional, дараа нь нэмж болно):
+   - `ADMIN_USERNAME`, `ADMIN_PASSWORD`
+   - `GOOGLE_CLIENT_ID`
+   - QPay / Chimege шаардлагатай бол нэм
 
-- `ADMIN_USERNAME` / `ADMIN_PASSWORD`
-- `GOOGLE_CLIENT_ID`
-- `CHIMEGE_API_TOKEN` (хэрэв яриа→бичвэр хэрэгтэй)
-- QPay: `QPAY_CLIENT_ID`, `QPAY_CLIENT_SECRET`, `QPAY_INVOICE_CODE`, `QPAY_BASE_URL`
-- `QPAY_CALLBACK_URL` = `https://<таны-render-host>/api/v1/billing/qpay/callback`
+Deploy дууссаны дараа `https://mongolwrite-ai.onrender.com` гэх мэт хаяг гарна.
 
-## 3. Домэйн `mongolwrite.com`
+## Домэйн
 
-1. Render → Settings → Custom Domains → `mongolwrite.com` + `www`
-2. DNS (Cloudflare/registrar) дээр Render-ийн заасан **CNAME** эсвэл **A** бич
-3. Хуучин Fly IP/CNAME-ийг устга
+Settings → Custom Domains → `mongolwrite.com`  
+DNS-ийг Render-ийн CNAME руу соли (хуучин Fly бичлэгүүдийг устга).
 
-## Анхаарах
+## Free-ийн хязгаар (мөнгө биш)
 
-- Free plan: idle үед sleep хийнэ — эхний нээлт ~30–60 сек удаан байж болно
-- Free дээр persistent disk байхгүй: restart хийхэд админ толь/хэрэглэгчийн JSON устаж болно
-- Redis шаардлагагүй (код Redisгүйгээр ажиллана)
+- 15 мин idle → sleep (эхний нээлт ~1 мин удаан)
+- Сард ~750 цаг free
+- Persistent disk байхгүй (restart хийхэд зарим файл устаж болно)
+
+Хэрэв «Add payment method» гэж гарвал → **Cancel / Skip**. Карт нэмэх хэрэггүй.

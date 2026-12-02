@@ -36,15 +36,15 @@ docker build -t mongolwrite .
 docker run -p 8080:8080 mongolwrite
 ```
 
-Интернэтэд **үнэгүй** [Render](https://render.com) дээр (Blueprint):
+Интернэтэд **үнэгүй** [Render Free](https://render.com):
 
-1. Render Dashboard → **New → Blueprint** → энэ GitHub repo
-2. `render.yaml` apply хийгээд Environment secrets нэм
-3. Домэйн `mongolwrite.com`-ийг Render custom domain руу залга
+1. Dashboard → **New → Web Service** (Upgrade товч бүү дар)
+2. Энэ GitHub repo → Docker → **Instance type = Free**
+3. Secrets нэмээд custom domain залга
 
 Дэлгэрэнгүй: [`scripts/deploy-render.md`](scripts/deploy-render.md)
 
-> Fly.io дээрх `performance-1x` VM төлбөртэй байсан тул устгасан. Дахин Fly руу бүү deploy хий.
+> Fly.io `performance-1x` төлбөртэй байсан тул устгасан. Карт холбох / Upgrade хийх хэрэггүй.
 
 ## Tests
 
