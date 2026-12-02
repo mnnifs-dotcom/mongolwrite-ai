@@ -202,10 +202,6 @@ export function PaymentRestorePanel({
           Хаах
         </button>
       </div>
-      <p className="mw-muted">
-        Жагсаалтаас өөрийн дансаа сонгоод төгсгөлийн <strong>4 орон</strong>-оо оруулна уу.
-        Таарвал 3 сарын эрх нээгдэнэ. Амжилттай данс жагсаалтаас хасагдана.
-      </p>
 
       {loading ? <p className="mw-muted">Жагсаалт уншиж байна…</p> : null}
       {error ? <p className="mw-report-error">{error}</p> : null}
