@@ -1509,6 +1509,8 @@ export async function adminChimegeUpdate(body: {
   reset_used?: boolean;
   activate_next?: boolean;
   slot_index?: number;
+  remove_slot_index?: number;
+  clear_all_tokens?: boolean;
 }): Promise<ChimegeAdminSnapshot> {
   const response = await fetch(apiUrl("/api/v1/admin/chimege"), {
     method: "POST",

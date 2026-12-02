@@ -345,6 +345,21 @@ def test_topup_existing_slot_by_index():
     assert chimege.get_api_token() == "trial-token-aaaa"
 
 
+def test_remove_slot_and_clear_all_tokens():
+    chimege.update_admin(token="trial-token-aaaa", set_prepaid_seconds=1000)
+    chimege.update_admin(token="paid-token-bbbb", set_prepaid_seconds=2000)
+    assert len(chimege.admin_snapshot()["queue"]) == 2
+
+    snap = chimege.update_admin(remove_slot_index=0)
+    assert len(snap["queue"]) == 1
+    assert chimege.get_api_token() == "paid-token-bbbb"
+
+    cleared = chimege.update_admin(clear_all_tokens=True)
+    assert cleared["has_token"] is False
+    assert cleared["queue"] == []
+    assert chimege.get_api_token() == ""
+
+
 def test_checkout_rejects_over_active_remaining(monkeypatch: pytest.MonkeyPatch):
     chimege.update_admin(token="trial-token-aaaa", set_prepaid_seconds=30)
     chimege.update_admin(token="paid-token-bbbb", set_prepaid_seconds=3600)

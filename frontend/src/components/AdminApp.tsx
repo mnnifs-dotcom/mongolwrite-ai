@@ -516,6 +516,48 @@ export function AdminApp() {
     }
   }
 
+  async function removeSelectedChimegeSlot() {
+    if (chimegeSlotIndex == null || chimegeBusy) return;
+    const masked = chimege?.queue?.[chimegeSlotIndex]?.token_masked || "Token";
+    if (!window.confirm(`${masked} token-ийг устгах уу?`)) return;
+    setChimegeBusy(true);
+    setError(null);
+    setStatus("");
+    try {
+      const next = await adminChimegeUpdate({ remove_slot_index: chimegeSlotIndex });
+      setChimege(next);
+      setChimegeSlotIndex(null);
+      setChimegeTopupHours("");
+      setStatus(`${masked} устгалаа`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Token устгаж чадсангүй");
+    } finally {
+      setChimegeBusy(false);
+    }
+  }
+
+  async function clearAllChimegeTokens() {
+    if (chimegeBusy) return;
+    if (!window.confirm("Бүх Chimege token-ийг устгах уу?")) return;
+    setChimegeBusy(true);
+    setError(null);
+    setStatus("");
+    try {
+      const next = await adminChimegeUpdate({ clear_all_tokens: true });
+      setChimege(next);
+      setChimegeSlotIndex(null);
+      setChimegeTopupHours("");
+      setChimegeToken("");
+      setChimegeAddHours("");
+      setChimegeSetHours("");
+      setStatus("Бүх Chimege token устгалаа");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Token устгаж чадсангүй");
+    } finally {
+      setChimegeBusy(false);
+    }
+  }
+
   async function onLogin(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -1507,6 +1549,14 @@ export function AdminApp() {
                       type="button"
                       className="mw-btn"
                       disabled={chimegeBusy}
+                      onClick={() => void removeSelectedChimegeSlot()}
+                    >
+                      Token устгах
+                    </button>
+                    <button
+                      type="button"
+                      className="mw-btn"
+                      disabled={chimegeBusy}
                       onClick={() => {
                         setChimegeSlotIndex(null);
                         setChimegeTopupHours("");
@@ -1518,7 +1568,7 @@ export function AdminApp() {
                 </form>
               ) : (
                 <p className="mw-muted" style={{ marginTop: "0.75rem" }}>
-                  Token дээр дарж цаг нэмнэ.
+                  Token дээр дарж цаг нэмэх эсвэл устгана.
                 </p>
               )}
 
@@ -1567,6 +1617,16 @@ export function AdminApp() {
                       onClick={() => void activateNextChimege()}
                     >
                       Дараагийн token идэвхжүүл
+                    </button>
+                  ) : null}
+                  {(chimege?.queue?.length ?? 0) > 0 ? (
+                    <button
+                      type="button"
+                      className="mw-btn"
+                      disabled={chimegeBusy}
+                      onClick={() => void clearAllChimegeTokens()}
+                    >
+                      Бүх token устгах
                     </button>
                   ) : null}
                 </div>
