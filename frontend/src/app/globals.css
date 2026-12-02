@@ -3502,6 +3502,37 @@ label {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.mw-upgrade-restore {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--ink, #1a2a3a) 10%, transparent);
+}
+
+.mw-upgrade-restore .mw-restore-prominent {
+  gap: 0.45rem;
+}
+
+.mw-upgrade-restore .mw-restore-open.is-prominent {
+  width: 100%;
+  justify-self: stretch;
+  min-height: 2.85rem;
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.mw-upgrade-restore .mw-restore-hint {
+  text-align: center;
+  font-size: 0.88rem;
+}
+
+.mw-upgrade-restore .mw-restore-panel {
+  margin: 0;
+}
+
+.mw-restore-prominent .mw-restore-open {
+  width: 100%;
+}
+
 .mw-upgrade-card {
   position: relative;
   display: flex;

@@ -16,7 +16,10 @@ type PaymentRestorePanelProps = {
   clientId: string | null;
   onUserChange?: (user: AuthUser) => void;
   onClose?: () => void;
+  onOpenChange?: (open: boolean) => void;
   onAvailabilityChange?: (enabled: boolean) => void;
+  /** Larger entry button for upgrade modal / high-visibility surfaces. */
+  prominent?: boolean;
 };
 
 export function PaymentRestorePanel({
@@ -24,7 +27,9 @@ export function PaymentRestorePanel({
   clientId,
   onUserChange,
   onClose,
+  onOpenChange,
   onAvailabilityChange,
+  prominent = false,
 }: PaymentRestorePanelProps) {
   const [enabled, setEnabled] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
@@ -109,6 +114,7 @@ export function PaymentRestorePanel({
     try {
       await ensureAuthed();
       setOpen(true);
+      onOpenChange?.(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Нэвтэрч чадсангүй";
       if (!message.includes("цуцлагдлаа")) setError(message);
@@ -119,6 +125,7 @@ export function PaymentRestorePanel({
 
   function onCancel() {
     setOpen(false);
+    onOpenChange?.(false);
     setLast4("");
     setSelectedId("");
     setError(null);
@@ -161,6 +168,7 @@ export function PaymentRestorePanel({
         // Show success briefly, then remove the whole restore UI.
         window.setTimeout(() => {
           setOpen(false);
+          onOpenChange?.(false);
           setSuccess(null);
         }, 2200);
       }
@@ -177,19 +185,29 @@ export function PaymentRestorePanel({
   if (!open) {
     if (!enabled) return null;
     return (
-      <div className="mw-restore">
+      <div className={prominent ? "mw-restore mw-restore-prominent" : "mw-restore"}>
         {error ? <p className="mw-report-error">{error}</p> : null}
         <button
           type="button"
-          className="mw-btn mw-restore-open"
+          className={
+            prominent
+              ? "mw-seo-cta mw-seo-cta-inline mw-restore-open is-prominent"
+              : "mw-btn mw-restore-open"
+          }
           disabled={busy}
           onClick={() => void onOpen()}
         >
           {busy ? "Нэвтэрч байна…" : "Өмнөх төлбөр сэргээх"}
         </button>
-        <p className="mw-muted mw-restore-hint">
-          Өмнө QPay-ээр төлсөн бол банкны дансны төгсгөлийн 4 оронгоор 3 сарын эрх нээнэ.
-        </p>
+        {prominent ? (
+          <p className="mw-muted mw-restore-hint">
+            Өмнө төлсөн бол дансныхаа төгсгөлийн 4 оронгоор эрхээ сэргээнэ.
+          </p>
+        ) : (
+          <p className="mw-muted mw-restore-hint">
+            Өмнө QPay-ээр төлсөн бол банкны дансны төгсгөлийн 4 оронгоор 3 сарын эрх нээнэ.
+          </p>
+        )}
       </div>
     );
   }
