@@ -126,6 +126,8 @@ class ChimegeAdminUpdate(BaseModel):
     reset_used: bool = False
     activate_next: bool = False
     slot_index: int | None = Field(default=None, ge=0, le=100)
+    remove_slot_index: int | None = Field(default=None, ge=0, le=100)
+    clear_all_tokens: bool = False
 
 
 def _http_from_chimege(exc: ChimegeError) -> HTTPException:
@@ -522,4 +524,6 @@ def admin_chimege_update(body: ChimegeAdminUpdate, _: AdminDep) -> dict[str, Any
         reset_used=body.reset_used,
         activate_next=body.activate_next,
         slot_index=body.slot_index,
+        remove_slot_index=body.remove_slot_index,
+        clear_all_tokens=body.clear_all_tokens,
     )

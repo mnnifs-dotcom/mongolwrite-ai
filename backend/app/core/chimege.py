@@ -381,6 +381,8 @@ def update_admin(
     reset_used: bool = False,
     activate_next: bool = False,
     slot_index: int | None = None,
+    remove_slot_index: int | None = None,
+    clear_all_tokens: bool = False,
 ) -> dict[str, Any]:
     if activate_next:
         return activate_next_slot(waste_active_leftover=True)
@@ -388,78 +390,89 @@ def update_admin(
     with _lock:
         data = _load()
         slots = list(data.get("slots") or [])
-        cleaned = token.strip() if token is not None else None
 
-        prepaid_target_idx: int | None = None
+        if clear_all_tokens:
+            data["slots"] = []
+            _save(data)
+        elif remove_slot_index is not None:
+            idx = int(remove_slot_index)
+            if 0 <= idx < len(slots):
+                slots.pop(idx)
+                data["slots"] = slots
+                _save(data)
+        else:
+            cleaned = token.strip() if token is not None else None
 
-        # Top up / set hours on an existing slot by index (no token re-entry).
-        if slot_index is not None and 0 <= int(slot_index) < len(slots):
-            prepaid_target_idx = int(slot_index)
-            cleaned = None
+            prepaid_target_idx: int | None = None
 
-        if cleaned:
-            active_idx = _active_index(slots)
-            active = slots[active_idx] if active_idx is not None else None
-            active_rem = _slot_remaining(active) if active else 0.0
-            same_as_active = bool(active and active.get("token") == cleaned)
-            if same_as_active and active_idx is not None:
-                prepaid_target_idx = active_idx
-            elif active and active_rem > 0.05:
-                # Finish leftover seconds on current API first — queue the next token.
-                prepaid_for_next = 0.0
-                if set_prepaid_seconds is not None:
-                    prepaid_for_next = max(0.0, float(set_prepaid_seconds))
-                elif add_prepaid_seconds is not None:
-                    prepaid_for_next = max(0.0, float(add_prepaid_seconds))
-                slots.append(_slot(cleaned, prepaid_for_next, 0.0))
-                prepaid_target_idx = len(slots) - 1
-                add_prepaid_seconds = None
-                set_prepaid_seconds = None
-            else:
-                # No leftover — start the new token now.
-                new_prepaid = 0.0
-                if set_prepaid_seconds is not None:
-                    new_prepaid = max(0.0, float(set_prepaid_seconds))
-                elif add_prepaid_seconds is not None:
-                    new_prepaid = max(0.0, float(add_prepaid_seconds))
-                elif active:
-                    # Preserve unused budget only if replacing exhausted same-pool edge case.
+            # Top up / set hours on an existing slot by index (no token re-entry).
+            if slot_index is not None and 0 <= int(slot_index) < len(slots):
+                prepaid_target_idx = int(slot_index)
+                cleaned = None
+
+            if cleaned:
+                active_idx = _active_index(slots)
+                active = slots[active_idx] if active_idx is not None else None
+                active_rem = _slot_remaining(active) if active else 0.0
+                same_as_active = bool(active and active.get("token") == cleaned)
+                if same_as_active and active_idx is not None:
+                    prepaid_target_idx = active_idx
+                elif active and active_rem > 0.05:
+                    # Finish leftover seconds on current API first — queue the next token.
+                    prepaid_for_next = 0.0
+                    if set_prepaid_seconds is not None:
+                        prepaid_for_next = max(0.0, float(set_prepaid_seconds))
+                    elif add_prepaid_seconds is not None:
+                        prepaid_for_next = max(0.0, float(add_prepaid_seconds))
+                    slots.append(_slot(cleaned, prepaid_for_next, 0.0))
+                    prepaid_target_idx = len(slots) - 1
+                    add_prepaid_seconds = None
+                    set_prepaid_seconds = None
+                else:
+                    # No leftover — start the new token now.
                     new_prepaid = 0.0
-                slots.append(_slot(cleaned, new_prepaid, 0.0))
-                prepaid_target_idx = len(slots) - 1
-                add_prepaid_seconds = None
-                set_prepaid_seconds = None
+                    if set_prepaid_seconds is not None:
+                        new_prepaid = max(0.0, float(set_prepaid_seconds))
+                    elif add_prepaid_seconds is not None:
+                        new_prepaid = max(0.0, float(add_prepaid_seconds))
+                    elif active:
+                        # Preserve unused budget only if replacing exhausted same-pool edge case.
+                        new_prepaid = 0.0
+                    slots.append(_slot(cleaned, new_prepaid, 0.0))
+                    prepaid_target_idx = len(slots) - 1
+                    add_prepaid_seconds = None
+                    set_prepaid_seconds = None
 
-        if not slots and cleaned:
-            slots = [_slot(cleaned, 0.0, 0.0)]
-            prepaid_target_idx = 0
+            if not slots and cleaned:
+                slots = [_slot(cleaned, 0.0, 0.0)]
+                prepaid_target_idx = 0
 
-        if prepaid_target_idx is None:
-            prepaid_target_idx = _active_index(slots)
-            if prepaid_target_idx is None and slots:
-                prepaid_target_idx = len(slots) - 1
+            if prepaid_target_idx is None:
+                prepaid_target_idx = _active_index(slots)
+                if prepaid_target_idx is None and slots:
+                    prepaid_target_idx = len(slots) - 1
 
-        if prepaid_target_idx is not None and prepaid_target_idx < len(slots):
-            if set_prepaid_seconds is not None:
-                slots[prepaid_target_idx]["prepaid_seconds"] = max(
-                    0.0, float(set_prepaid_seconds)
-                )
-                if reset_used:
+            if prepaid_target_idx is not None and prepaid_target_idx < len(slots):
+                if set_prepaid_seconds is not None:
+                    slots[prepaid_target_idx]["prepaid_seconds"] = max(
+                        0.0, float(set_prepaid_seconds)
+                    )
+                    if reset_used:
+                        slots[prepaid_target_idx]["used_seconds"] = 0.0
+                if add_prepaid_seconds is not None:
+                    slots[prepaid_target_idx]["prepaid_seconds"] = max(
+                        0.0,
+                        float(slots[prepaid_target_idx].get("prepaid_seconds") or 0)
+                        + float(add_prepaid_seconds),
+                    )
+                if reset_used and set_prepaid_seconds is None:
                     slots[prepaid_target_idx]["used_seconds"] = 0.0
-            if add_prepaid_seconds is not None:
-                slots[prepaid_target_idx]["prepaid_seconds"] = max(
-                    0.0,
-                    float(slots[prepaid_target_idx].get("prepaid_seconds") or 0)
-                    + float(add_prepaid_seconds),
-                )
-            if reset_used and set_prepaid_seconds is None:
-                slots[prepaid_target_idx]["used_seconds"] = 0.0
 
-        if price_mnt_per_hour is not None and float(price_mnt_per_hour) > 0:
-            data["price_mnt_per_hour"] = float(price_mnt_per_hour)
+            if price_mnt_per_hour is not None and float(price_mnt_per_hour) > 0:
+                data["price_mnt_per_hour"] = float(price_mnt_per_hour)
 
-        data["slots"] = slots
-        _save(data)
+            data["slots"] = slots
+            _save(data)
     return admin_snapshot()
 
 
