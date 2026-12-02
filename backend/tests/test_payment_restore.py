@@ -5,12 +5,14 @@ from fastapi.testclient import TestClient
 from app.core.payment_restore import (
     LAST4_LEN,
     admin_replace_accounts,
+    admin_snapshot,
     claim_account,
     last4,
     list_public_accounts,
     mask_account,
     normalize_account,
     parse_accounts_text,
+    public_status,
 )
 from app.core.users import get_user, public_user, upsert_google_user
 from app.main import app
@@ -69,6 +71,15 @@ def test_claim_grants_pro_3m(tmp_path, monkeypatch) -> None:
     after = list_public_accounts()
     assert after["count"] == 1
     assert target["id"] not in {item["id"] for item in after["items"]}
+    assert result["remaining"] == 1
+    assert result["enabled"] is True
+    assert public_status()["enabled"] is True
+
+    snap = admin_snapshot()
+    assert snap["available"] == 1
+    assert snap["claimed"] == 1
+    assert any(not row["available"] and row["id"] == target["id"] for row in snap["items"])
+    assert all(row["id"] != target["id"] or not row["available"] for row in snap["items"])
 
     try:
         claim_account(
@@ -80,6 +91,20 @@ def test_claim_grants_pro_3m(tmp_path, monkeypatch) -> None:
         raise AssertionError("reuse should fail")
     except ValueError as exc:
         assert "ашиглагдсан" in str(exc) or "нээгдсэн" in str(exc)
+
+    # Claim the last remaining account — restore UI must turn off.
+    last = list_public_accounts()["items"][0]
+    finished = claim_account(
+        account_id=last["id"],
+        last_four=last4("50099998888"),
+        user_id="u-restore-1",
+        email="restore@example.com",
+    )
+    assert finished["remaining"] == 0
+    assert finished["enabled"] is False
+    assert list_public_accounts()["count"] == 0
+    assert public_status()["enabled"] is False
+    assert public_status()["available"] == 0
 
 
 def test_wrong_last4_rejected(tmp_path, monkeypatch) -> None:
@@ -147,6 +172,11 @@ def test_restore_api_flow(tmp_path, monkeypatch) -> None:
     assert body["count"] == 2
     assert body["available"] == 2
 
+    status = client.get("/api/v1/billing/restore/status")
+    assert status.status_code == 200
+    assert status.json()["enabled"] is True
+    assert status.json()["available"] == 2
+
     listed = client.get(
         "/api/v1/billing/restore/accounts",
         headers={"X-MW-Device-Id": "testdevice99"},
@@ -173,6 +203,8 @@ def test_restore_api_flow(tmp_path, monkeypatch) -> None:
     assert payload["ok"] is True
     assert payload["user"]["plan"] == "pro_3m"
     assert payload["user"]["is_paid"] is True
+    assert payload["remaining"] == 1
+    assert payload["enabled"] is True
 
     again = client.post(
         "/api/v1/billing/restore/claim",
@@ -185,3 +217,8 @@ def test_restore_api_flow(tmp_path, monkeypatch) -> None:
     assert snap.status_code == 200
     assert snap.json()["claimed"] == 1
     assert snap.json()["available"] == 1
+    # Claimed account is no longer in the live selectable pool.
+    live_ids = {
+        row["id"] for row in snap.json()["items"] if row.get("available")
+    }
+    assert target["id"] not in live_ids

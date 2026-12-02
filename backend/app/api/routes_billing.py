@@ -16,7 +16,7 @@ from app.core.billing import (
     qpay_configured,
     sync_order_payment,
 )
-from app.core.payment_restore import claim_account, list_public_accounts
+from app.core.payment_restore import claim_account, list_public_accounts, public_status
 from app.core.qpay import QPayError, check_invoice_paid
 from app.core.user_auth import require_user
 
@@ -142,6 +142,12 @@ def billing_order_sync(
         raise HTTPException(status_code=404, detail="Захиалга олдсонгүй")
     synced = sync_order_payment(order)
     return {"order": public_order(synced), "paid": synced.get("status") == "paid"}
+
+
+@router.get("/restore/status")
+def billing_restore_status() -> dict[str, Any]:
+    """Public flag — hide the restore button when no accounts remain."""
+    return public_status()
 
 
 @router.get("/restore/accounts")

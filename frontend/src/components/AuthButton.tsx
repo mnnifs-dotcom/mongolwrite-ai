@@ -64,6 +64,7 @@ export function AuthButton() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deviceLimitOpen, setDeviceLimitOpen] = useState(false);
+  const [restoreEnabled, setRestoreEnabled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const tokenClientRef = useRef<TokenClient | null>(null);
 
@@ -117,6 +118,28 @@ export function AuthButton() {
     window.addEventListener("mw-auth-changed", onAuth);
     return () => window.removeEventListener("mw-auth-changed", onAuth);
   }, [refresh]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { fetchRestoreStatus } = await import("@/lib/api");
+        const status = await fetchRestoreStatus();
+        if (!cancelled) setRestoreEnabled(Boolean(status.enabled));
+      } catch {
+        if (!cancelled) setRestoreEnabled(false);
+      }
+    })();
+    const onRestore = (event: Event) => {
+      const detail = (event as CustomEvent<{ enabled?: boolean }>).detail;
+      setRestoreEnabled(Boolean(detail?.enabled));
+    };
+    window.addEventListener("mw-restore-availability", onRestore);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("mw-restore-availability", onRestore);
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -239,9 +262,11 @@ export function AuthButton() {
               <a href="/tolbor" className="mw-auth-upgrade">
                 {user.is_paid && !user.is_trial ? "Хугацаа сунгах" : "Төлбөрийн багц"}
               </a>
-              <a href="/tolbor#restore" className="mw-auth-upgrade">
-                Өмнөх төлбөр сэргээх
-              </a>
+              {restoreEnabled ? (
+                <a href="/tolbor#restore" className="mw-auth-upgrade">
+                  Өмнөх төлбөр сэргээх
+                </a>
+              ) : null}
               <button type="button" className="mw-btn" onClick={() => void onLogout()} disabled={busy}>
                 Гарах
               </button>

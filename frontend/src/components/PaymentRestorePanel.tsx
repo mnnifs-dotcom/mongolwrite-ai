@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   claimRestoreAccount,
   fetchRestoreAccounts,
+  fetchRestoreStatus,
   type AuthUser,
   type RestoreAccountPublic,
 } from "@/lib/api";
@@ -15,6 +16,7 @@ type PaymentRestorePanelProps = {
   clientId: string | null;
   onUserChange?: (user: AuthUser) => void;
   onClose?: () => void;
+  onAvailabilityChange?: (enabled: boolean) => void;
 };
 
 export function PaymentRestorePanel({
@@ -22,7 +24,10 @@ export function PaymentRestorePanel({
   clientId,
   onUserChange,
   onClose,
+  onAvailabilityChange,
 }: PaymentRestorePanelProps) {
+  const [enabled, setEnabled] = useState(false);
+  const [statusReady, setStatusReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<RestoreAccountPublic[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -32,14 +37,42 @@ export function PaymentRestorePanel({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const publishAvailability = useCallback(
+    (next: boolean) => {
+      setEnabled(next);
+      onAvailabilityChange?.(next);
+      window.dispatchEvent(
+        new CustomEvent("mw-restore-availability", { detail: { enabled: next } }),
+      );
+    },
+    [onAvailabilityChange],
+  );
+
+  const loadStatus = useCallback(async () => {
+    try {
+      const status = await fetchRestoreStatus();
+      publishAvailability(Boolean(status.enabled));
+    } catch {
+      publishAvailability(false);
+    } finally {
+      setStatusReady(true);
+    }
+  }, [publishAvailability]);
+
   const loadAccounts = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const page = await fetchRestoreAccounts();
       setAccounts(page.items);
-      if (page.items.length === 1) {
-        setSelectedId(page.items[0].id);
+      publishAvailability(page.items.length > 0);
+      setSelectedId((current) => {
+        if (page.items.length === 1) return page.items[0].id;
+        if (current && page.items.some((row) => row.id === current)) return current;
+        return "";
+      });
+      if (page.items.length === 0) {
+        setOpen(false);
       }
     } catch (err) {
       setAccounts([]);
@@ -47,7 +80,11 @@ export function PaymentRestorePanel({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [publishAvailability]);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
 
   useEffect(() => {
     if (!open || !user) return;
@@ -111,9 +148,22 @@ export function PaymentRestorePanel({
       setSuccess(result.message);
       onUserChange?.(result.user);
       window.dispatchEvent(new Event("mw-auth-changed"));
+      const remaining =
+        typeof result.remaining === "number"
+          ? result.remaining
+          : Math.max(0, accounts.length - 1);
+      const stillEnabled = result.enabled ?? remaining > 0;
       setAccounts((rows) => rows.filter((row) => row.id !== selectedId));
       setSelectedId("");
       setLast4("");
+      publishAvailability(stillEnabled);
+      if (!stillEnabled) {
+        // Show success briefly, then remove the whole restore UI.
+        window.setTimeout(() => {
+          setOpen(false);
+          setSuccess(null);
+        }, 2200);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Сэргээхэд алдаа гарлаа");
     } finally {
@@ -121,7 +171,11 @@ export function PaymentRestorePanel({
     }
   }
 
+  if (!statusReady) return null;
+  if (!enabled && !success) return null;
+
   if (!open) {
+    if (!enabled) return null;
     return (
       <div className="mw-restore">
         {error ? <p className="mw-report-error">{error}</p> : null}
@@ -150,7 +204,7 @@ export function PaymentRestorePanel({
       </div>
       <p className="mw-muted">
         Жагсаалтаас өөрийн дансаа сонгоод төгсгөлийн <strong>4 орон</strong>-оо оруулна уу.
-        Таарвал 3 сарын эрх нээгдэнэ.
+        Таарвал 3 сарын эрх нээгдэнэ. Амжилттай данс жагсаалтаас хасагдана.
       </p>
 
       {loading ? <p className="mw-muted">Жагсаалт уншиж байна…</p> : null}
@@ -158,9 +212,7 @@ export function PaymentRestorePanel({
       {success ? <p className="mw-restore-success">{success}</p> : null}
 
       {!loading && accounts.length === 0 && !success ? (
-        <p className="mw-muted">
-          Одоогоор сэргээх данс алга. Жагсаалт бэлэн болмогц энд харагдана.
-        </p>
+        <p className="mw-muted">Сэргээх данс дууссан.</p>
       ) : null}
 
       {accounts.length > 0 ? (

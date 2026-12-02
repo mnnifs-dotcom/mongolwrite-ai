@@ -1240,6 +1240,13 @@ export type RestoreAccountPublic = {
 export type RestoreAccountsResponse = {
   items: RestoreAccountPublic[];
   count: number;
+  enabled?: boolean;
+  last4_len: number;
+};
+
+export type RestoreStatusResponse = {
+  enabled: boolean;
+  available: number;
   last4_len: number;
 };
 
@@ -1247,9 +1254,20 @@ export type RestoreClaimResponse = {
   ok: boolean;
   masked: string;
   plan: string;
+  remaining?: number;
+  enabled?: boolean;
   user: AuthUser;
   message: string;
 };
+
+export async function fetchRestoreStatus(): Promise<RestoreStatusResponse> {
+  const response = await fetch(apiUrl("/api/v1/billing/restore/status"), {
+    credentials: "include",
+    headers: authHeaders(),
+  });
+  if (!response.ok) throw new Error("Сэргээх төлөв уншигдсангүй");
+  return response.json() as Promise<RestoreStatusResponse>;
+}
 
 export async function fetchRestoreAccounts(): Promise<RestoreAccountsResponse> {
   const response = await fetch(apiUrl("/api/v1/billing/restore/accounts"), {
