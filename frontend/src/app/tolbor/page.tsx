@@ -49,6 +49,7 @@ export default function PricingPage() {
           <img src="/qpay-mark.svg" alt="QPay" width={56} height={17} className="mw-qpay-inline" />{" "}
           · нэмэлт шимтгэлгүй
         </p>
+        <div id="restore" />
         <Suspense fallback={<p className="mw-muted">Уншиж байна…</p>}>
           <PricingPlans />
         </Suspense>

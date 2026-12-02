@@ -470,8 +470,6 @@ export function SpeechToTextForm() {
     await navigator.clipboard.writeText(text);
   }
 
-  const serviceBlocked =
-    status != null && (!status.enabled || status.needs_renewal);
   const showProgress = phase === "uploading" || phase === "waiting" || (phase === "done" && progress === 100);
 
   if (!authReady) {
@@ -503,16 +501,6 @@ export function SpeechToTextForm() {
             {(status?.price_mnt_per_hour ?? 7000).toLocaleString("mn-MN")}₮ / цаг
           </strong>
         </p>
-        <p className="mw-muted">
-          Формат: wav, mp3, m4a, mp4, aac, ogg, flac, webm · дээд хэмжээ {MAX_STT_MB}MB
-        </p>
-        {serviceBlocked ? (
-          <p className="mw-stt-warn">
-            {!status?.enabled
-              ? "Үйлчилгээ түр унтарсан."
-              : "Үйлчилгээ түр ашиглах боломжгүй."}
-          </p>
-        ) : null}
       </div>
 
       <form className="mw-stt-form" onSubmit={(event) => void onSubmit(event)}>
@@ -521,7 +509,7 @@ export function SpeechToTextForm() {
           type="file"
           accept="audio/*,video/mp4,video/webm,.wav,.mp3,.m4a,.mp4,.aac,.ogg,.flac,.webm,.wma"
           hidden
-          disabled={busy || serviceBlocked || phase === "paying"}
+          disabled={busy || phase === "paying"}
           onChange={(event) => {
             const next = event.target.files?.[0] ?? null;
             void onPick(next);
@@ -531,7 +519,7 @@ export function SpeechToTextForm() {
           <button
             type="button"
             className="mw-seo-cta mw-seo-cta-inline mw-stt-pick"
-            disabled={busy || serviceBlocked || phase === "paying"}
+            disabled={busy || phase === "paying"}
             onClick={() => inputRef.current?.click()}
           >
             {file ? "Файл солих" : "Файл оруулах"}
@@ -542,7 +530,6 @@ export function SpeechToTextForm() {
             disabled={
               busy ||
               !file ||
-              serviceBlocked ||
               phase === "paying" ||
               phase === "uploading" ||
               phase === "waiting"

@@ -15,6 +15,7 @@ import {
 import { loginWithGooglePopup } from "@/lib/googleLogin";
 import { formatDateMn } from "@/lib/formatDate";
 import { PlanIconFree, PlanIconQuarter, PlanIconYear } from "@/components/PlanIcons";
+import { PaymentRestorePanel } from "@/components/PaymentRestorePanel";
 import { QpayCheckoutPanel } from "@/components/QpayCheckoutPanel";
 
 function formatPrice(mnt: number): string {
@@ -119,6 +120,14 @@ export function PricingPlans() {
       ) : null}
 
       {error ? <p className="mw-report-error">{error}</p> : null}
+
+      {!order ? (
+        <PaymentRestorePanel
+          user={user}
+          clientId={clientId}
+          onUserChange={(next) => setUser(next)}
+        />
+      ) : null}
 
       {order ? (
         <QpayCheckoutPanel

@@ -3502,6 +3502,37 @@ label {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.mw-upgrade-restore {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--ink, #1a2a3a) 10%, transparent);
+}
+
+.mw-upgrade-restore .mw-restore-prominent {
+  gap: 0.45rem;
+}
+
+.mw-upgrade-restore .mw-restore-open.is-prominent {
+  width: 100%;
+  justify-self: stretch;
+  min-height: 2.85rem;
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.mw-upgrade-restore .mw-restore-hint {
+  text-align: center;
+  font-size: 0.88rem;
+}
+
+.mw-upgrade-restore .mw-restore-panel {
+  margin: 0;
+}
+
+.mw-restore-prominent .mw-restore-open {
+  width: 100%;
+}
+
 .mw-upgrade-card {
   position: relative;
   display: flex;
@@ -3970,4 +4001,72 @@ label {
 
 .mw-table tr.mw-row-selected td {
   background: color-mix(in srgb, var(--accent, #1f6fad) 12%, #fff);
+}
+
+.mw-restore {
+  margin: 0 0 1.25rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.mw-restore-open {
+  justify-self: start;
+}
+
+.mw-restore-hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.mw-restore-panel {
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border, #c9d4e0) 80%, transparent);
+  background: color-mix(in srgb, var(--surface, #fff) 92%, #e8f1f8);
+}
+
+.mw-restore-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.mw-restore-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.mw-restore-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+
+.mw-restore-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 650;
+  font-size: 0.92rem;
+}
+
+.mw-restore-form select,
+.mw-restore-form input {
+  font: inherit;
+  font-weight: 500;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border, #c9d4e0) 85%, transparent);
+  max-width: 18rem;
+}
+
+.mw-restore-form input {
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+
+.mw-restore-success {
+  margin: 0;
+  color: #0f6b3d;
+  font-weight: 650;
 }

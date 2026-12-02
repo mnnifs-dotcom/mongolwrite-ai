@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.core.billing import (
@@ -16,6 +16,8 @@ from app.core.billing import (
     qpay_configured,
     sync_order_payment,
 )
+from app.core.devices import DEVICE_HEADER, require_device_header
+from app.core.payment_restore import claim_account, list_public_accounts, public_status
 from app.core.qpay import QPayError, check_invoice_paid
 from app.core.user_auth import require_user
 
@@ -24,6 +26,11 @@ router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 
 class CheckoutRequest(BaseModel):
     plan_id: Literal["pro_3m", "pro_year"] = "pro_year"
+
+
+class RestoreClaimRequest(BaseModel):
+    account_id: str = Field(min_length=1, max_length=80)
+    last4: str = Field(min_length=4, max_length=8)
 
 
 class QpayCallbackRequest(BaseModel):
@@ -136,6 +143,48 @@ def billing_order_sync(
         raise HTTPException(status_code=404, detail="Захиалга олдсонгүй")
     synced = sync_order_payment(order)
     return {"order": public_order(synced), "paid": synced.get("status") == "paid"}
+
+
+@router.get("/restore/status")
+def billing_restore_status(
+    x_mw_device_id: Annotated[str | None, Header(alias=DEVICE_HEADER)] = None,
+) -> dict[str, Any]:
+    """Public flag — hide the restore button when the list is empty."""
+    return public_status(device_id=x_mw_device_id)
+
+
+@router.get("/restore/accounts")
+def billing_restore_accounts(
+    user: Annotated[dict, Depends(require_user)],
+    device_id: Annotated[str, Depends(require_device_header)],
+) -> dict[str, Any]:
+    """Masked bank accounts available for one-time payment restore."""
+    _ = user
+    try:
+        return list_public_accounts(device_id=device_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.post("/restore/claim")
+def billing_restore_claim(
+    body: RestoreClaimRequest,
+    user: Annotated[dict, Depends(require_user)],
+    device_id: Annotated[str, Depends(require_device_header)],
+) -> dict[str, Any]:
+    """Match last 4 digits of a selected account and grant 3-month access."""
+    try:
+        return claim_account(
+            account_id=body.account_id,
+            last_four=body.last4,
+            user_id=str(user["id"]),
+            email=str(user.get("email") or ""),
+            device_id=device_id,
+        )
+    except ValueError as exc:
+        detail = str(exc)
+        status = 403 if detail == "Сэргээх боломжгүй." else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
 
 
 @router.api_route("/qpay/callback", methods=["GET", "POST"])
