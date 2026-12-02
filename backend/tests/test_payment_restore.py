@@ -114,12 +114,58 @@ def test_wrong_last4_rejected(tmp_path, monkeypatch) -> None:
     upsert_google_user(sub="u-bad", email="bad@example.com")
     account_id = list_public_accounts()["items"][0]["id"]
     try:
-        claim_account(account_id=account_id, last_four="0000", user_id="u-bad")
+        claim_account(
+            account_id=account_id,
+            last_four="0000",
+            user_id="u-bad",
+            device_id="testdevice01",
+        )
         raise AssertionError("wrong last4 should fail")
     except ValueError as exc:
         assert "таарахгүй" in str(exc)
     assert list_public_accounts()["count"] == 1
     assert get_user("u-bad")["plan"] == "trial"
+
+
+def test_five_wrong_attempts_blocks_device(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("app.core.payment_restore.persist_dir", lambda: tmp_path)
+    monkeypatch.setattr("app.core.users.persist_dir", lambda: tmp_path)
+    admin_replace_accounts("5001234567")
+    upsert_google_user(sub="u-lock", email="lock@example.com")
+    account_id = list_public_accounts()["items"][0]["id"]
+    device = "lockdevice99"
+    for _ in range(4):
+        try:
+            claim_account(
+                account_id=account_id,
+                last_four="0000",
+                user_id="u-lock",
+                device_id=device,
+            )
+            raise AssertionError("expected fail")
+        except ValueError as exc:
+            assert "таарахгүй" in str(exc)
+    try:
+        claim_account(
+            account_id=account_id,
+            last_four="0000",
+            user_id="u-lock",
+            device_id=device,
+        )
+        raise AssertionError("expected block")
+    except ValueError as exc:
+        assert str(exc) == "Сэргээх боломжгүй."
+    assert public_status(device_id=device)["enabled"] is False
+    assert public_status(device_id=device)["blocked"] is True
+    # Other devices still work.
+    assert public_status(device_id="otherdevice1")["enabled"] is True
+    ok = claim_account(
+        account_id=account_id,
+        last_four="4567",
+        user_id="u-lock",
+        device_id="otherdevice1",
+    )
+    assert ok["ok"] is True
 
 
 def test_restore_api_flow(tmp_path, monkeypatch) -> None:

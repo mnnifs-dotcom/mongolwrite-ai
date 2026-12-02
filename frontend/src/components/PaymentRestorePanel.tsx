@@ -199,15 +199,6 @@ export function PaymentRestorePanel({
         >
           {busy ? "Нэвтэрч байна…" : "Өмнөх төлбөр сэргээх"}
         </button>
-        {prominent ? (
-          <p className="mw-muted mw-restore-hint">
-            Өмнө төлсөн бол дансныхаа төгсгөлийн 4 оронгоор эрхээ сэргээнэ.
-          </p>
-        ) : (
-          <p className="mw-muted mw-restore-hint">
-            Өмнө QPay-ээр төлсөн бол банкны дансны төгсгөлийн 4 оронгоор 3 сарын эрх нээнэ.
-          </p>
-        )}
       </div>
     );
   }

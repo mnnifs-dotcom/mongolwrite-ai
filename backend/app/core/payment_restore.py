@@ -17,13 +17,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.core.users import activate_plan_for_user, public_user
+from app.core.users import activate_plan_for_user, normalize_device_id, public_user
 from app.engine.dictionary import persist_dir
 
 _lock = threading.Lock()
 RESTORE_PLAN_ID = "pro_3m"
 LAST4_LEN = 4
 MIN_ACCOUNT_DIGITS = 5  # at least 1 visible prefix digit + 4 secret
+MAX_WRONG_ATTEMPTS = 5
+BLOCKED_DETAIL = "Сэргээх боломжгүй."
 _DIGITS_RE = re.compile(r"\D+")
 
 
@@ -36,7 +38,7 @@ def _now() -> str:
 
 
 def _empty() -> dict[str, Any]:
-    return {"accounts": [], "claims": [], "updated_at": None}
+    return {"accounts": [], "claims": [], "devices": {}, "updated_at": None}
 
 
 def _normalize_claim(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -104,14 +106,84 @@ def _load() -> dict[str, Any]:
                 }
             )
 
-    return {"accounts": accounts, "claims": claims, "updated_at": raw.get("updated_at")}
+    devices_raw = raw.get("devices")
+    devices: dict[str, dict[str, Any]] = {}
+    if isinstance(devices_raw, dict):
+        for key, value in devices_raw.items():
+            device_id = normalize_device_id(str(key))
+            if not device_id or not isinstance(value, dict):
+                continue
+            try:
+                fails = max(0, int(value.get("fails") or 0))
+            except (TypeError, ValueError):
+                fails = 0
+            devices[device_id] = {
+                "fails": fails,
+                "blocked": bool(value.get("blocked")) or fails >= MAX_WRONG_ATTEMPTS,
+                "updated_at": value.get("updated_at") or None,
+            }
+
+    return {
+        "accounts": accounts,
+        "claims": claims,
+        "devices": devices,
+        "updated_at": raw.get("updated_at"),
+    }
 
 
 def _save(data: dict[str, Any]) -> None:
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
     data["updated_at"] = _now()
+    if "devices" not in data or not isinstance(data.get("devices"), dict):
+        data["devices"] = {}
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _device_row(data: dict[str, Any], device_id: str | None) -> dict[str, Any] | None:
+    normalized = normalize_device_id(device_id)
+    if not normalized:
+        return None
+    devices = data.setdefault("devices", {})
+    if not isinstance(devices, dict):
+        data["devices"] = {}
+        devices = data["devices"]
+    row = devices.get(normalized)
+    if not isinstance(row, dict):
+        row = {"fails": 0, "blocked": False, "updated_at": None}
+        devices[normalized] = row
+    return row
+
+
+def device_is_blocked(device_id: str | None) -> bool:
+    normalized = normalize_device_id(device_id)
+    if not normalized:
+        return False
+    with _lock:
+        data = _load()
+        row = data.get("devices", {}).get(normalized)
+        if not isinstance(row, dict):
+            return False
+        return bool(row.get("blocked")) or int(row.get("fails") or 0) >= MAX_WRONG_ATTEMPTS
+
+
+def _record_failed_attempt(data: dict[str, Any], device_id: str | None) -> None:
+    row = _device_row(data, device_id)
+    if row is None:
+        return
+    fails = int(row.get("fails") or 0) + 1
+    row["fails"] = fails
+    row["blocked"] = fails >= MAX_WRONG_ATTEMPTS
+    row["updated_at"] = _now()
+
+
+def _clear_device_fails(data: dict[str, Any], device_id: str | None) -> None:
+    row = _device_row(data, device_id)
+    if row is None:
+        return
+    row["fails"] = 0
+    row["blocked"] = False
+    row["updated_at"] = _now()
 
 
 def normalize_account(value: str) -> str:
@@ -177,20 +249,30 @@ def _admin_claim_row(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def public_status() -> dict[str, Any]:
+def public_status(*, device_id: str | None = None) -> dict[str, Any]:
     """Lightweight flag for hiding the restore button when the list is empty."""
     with _lock:
         data = _load()
         available = len(data["accounts"])
+        blocked = False
+        normalized = normalize_device_id(device_id)
+        if normalized:
+            row = data.get("devices", {}).get(normalized)
+            if isinstance(row, dict):
+                blocked = bool(row.get("blocked")) or int(row.get("fails") or 0) >= MAX_WRONG_ATTEMPTS
+    enabled = available > 0 and not blocked
     return {
-        "enabled": available > 0,
-        "available": available,
+        "enabled": enabled,
+        "available": available if enabled else 0,
+        "blocked": blocked,
         "last4_len": LAST4_LEN,
     }
 
 
-def list_public_accounts() -> dict[str, Any]:
+def list_public_accounts(*, device_id: str | None = None) -> dict[str, Any]:
     """Masked accounts still available to claim (signed-in users)."""
+    if device_is_blocked(device_id):
+        raise ValueError(BLOCKED_DETAIL)
     with _lock:
         data = _load()
         items = [_public_row(row) for row in data["accounts"]]
@@ -320,6 +402,7 @@ def claim_account(
     last_four: str,
     user_id: str,
     email: str = "",
+    device_id: str | None = None,
 ) -> dict[str, Any]:
     """Verify last 4 digits, remove account from the live list, grant pro_3m."""
     account_id = (account_id or "").strip()
@@ -328,9 +411,19 @@ def claim_account(
         raise ValueError("Данс сонгоогүй")
     if len(digits) != LAST4_LEN or not digits.isdigit():
         raise ValueError(f"Төгсгөлийн {LAST4_LEN} орон оруулна уу")
+    if device_is_blocked(device_id):
+        raise ValueError(BLOCKED_DETAIL)
 
     with _lock:
         data = _load()
+        normalized = normalize_device_id(device_id)
+        if normalized:
+            row = data.get("devices", {}).get(normalized)
+            if isinstance(row, dict) and (
+                bool(row.get("blocked")) or int(row.get("fails") or 0) >= MAX_WRONG_ATTEMPTS
+            ):
+                raise ValueError(BLOCKED_DETAIL)
+
         target: dict[str, Any] | None = None
         target_index = -1
         for index, row in enumerate(data["accounts"]):
@@ -349,6 +442,14 @@ def claim_account(
 
         expected = last4(str(target["account_number"]))
         if not hmac.compare_digest(expected, digits):
+            _record_failed_attempt(data, device_id)
+            blocked_now = False
+            attempt_row = _device_row(data, device_id)
+            if attempt_row is not None:
+                blocked_now = bool(attempt_row.get("blocked"))
+            _save(data)
+            if blocked_now:
+                raise ValueError(BLOCKED_DETAIL)
             raise ValueError("Төгсгөлийн дугаар таарахгүй байна")
 
         claim = {
@@ -363,6 +464,7 @@ def claim_account(
         # Remove from live list immediately so other users no longer see it.
         data["accounts"].pop(target_index)
         data["claims"].append(claim)
+        _clear_device_fails(data, device_id)
         remaining = len(data["accounts"])
         _save(data)
         masked = claim["masked"]
