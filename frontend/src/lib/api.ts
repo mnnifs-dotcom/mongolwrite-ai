@@ -67,14 +67,13 @@ async function postCheck(
     document_type: options?.document_type ?? "official_letter",
     style: options?.style ?? "government_official",
   });
-  // Shared-1x can be busy; give mid-size docs enough time before aborting.
-  // ~7k chars used to hit the old 20s floor under load → false “хэсэгчлэн” errors.
+  // Allow queueing under load (server waits for a free slot; HTTP idle ≤300s).
   const timeoutMs = Math.min(
-    120_000,
-    Math.max(55_000, 25_000 + Math.floor(text.length * 0.12)),
+    280_000,
+    Math.max(90_000, 40_000 + Math.floor(text.length * 0.2)),
   );
   let lastError: Error | null = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = options?.signal
@@ -112,25 +111,18 @@ async function postCheck(
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         if (options?.signal?.aborted) throw err;
-        throw new Error(
-          "Шалгалт хэт удаан байна. Бичвэрийг хэсэгчлэн (жишээ нь бүлгээр) шалгана уу.",
-        );
-      }
-      if (err instanceof Error && err.name === "AbortError") {
+        lastError = new Error("Шалгалт түр саатав.");
+      } else if (err instanceof Error && err.name === "AbortError") {
         if (options?.signal?.aborted) throw err;
-        throw new Error(
-          "Шалгалт хэт удаан байна. Бичвэрийг хэсэгчлэн (жишээ нь бүлгээр) шалгана уу.",
-        );
+        lastError = new Error("Шалгалт түр саатав.");
+      } else if (err instanceof Error && err.name === "TimeoutError") {
+        lastError = new Error("Шалгалт түр саатав.");
+      } else {
+        lastError = err instanceof Error ? err : new Error("Холбогдсонгүй");
       }
-      if (err instanceof Error && err.name === "TimeoutError") {
-        throw new Error(
-          "Шалгалт хэт удаан байна. Бичвэрийг хэсэгчлэн (жишээ нь бүлгээр) шалгана уу.",
-        );
-      }
-      lastError = err instanceof Error ? err : new Error("Холбогдсонгүй");
     }
     if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
   }
   throw lastError ?? new Error("Шалгалт амжилтгүй");
 }

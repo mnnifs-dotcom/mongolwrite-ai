@@ -6,8 +6,8 @@ primary_region = "nrt"
 
 [env]
   APP_ENV = "production"
-  CHECK_CONCURRENCY = "1"
-  CHECK_QUEUE_WAIT_SECONDS = "15"
+  CHECK_CONCURRENCY = "2"
+  CHECK_QUEUE_WAIT_SECONDS = "0"
 
 [http_service]
   internal_port = 8080
