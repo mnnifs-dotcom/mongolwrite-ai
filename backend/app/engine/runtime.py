@@ -54,23 +54,30 @@ def _harvest_async(text: str) -> None:
 
 
 def _queue_wait_seconds() -> float:
-    raw = getattr(settings, "check_queue_wait_seconds", 8.0)
+    """Seconds to wait for a free check slot.
+
+    <= 0 means wait until a slot frees (never reject paying users as «busy»).
+    """
+    raw = getattr(settings, "check_queue_wait_seconds", 0.0)
     try:
-        return max(0.5, float(raw))
+        return float(raw)
     except (TypeError, ValueError):
-        return 8.0
+        return 0.0
 
 
 def run_engine_check(text: str, style: str) -> list[Correction]:
     engine = get_engine()
     t0 = time.perf_counter()
     wait = _queue_wait_seconds()
-    acquired = _check_slots.acquire(timeout=wait)
-    if not acquired:
-        raise CheckBusyError(
-            f"check slots full after {wait:.0f}s "
-            f"(concurrency={max(1, int(settings.check_concurrency or 3))})"
-        )
+    if wait <= 0:
+        _check_slots.acquire()
+    else:
+        acquired = _check_slots.acquire(timeout=max(0.5, wait))
+        if not acquired:
+            raise CheckBusyError(
+                f"check slots full after {wait:.0f}s "
+                f"(concurrency={max(1, int(settings.check_concurrency or 3))})"
+            )
     try:
         result = engine.check(text, style=style)
     finally:
