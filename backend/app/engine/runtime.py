@@ -13,7 +13,7 @@ _engine: LanguageEngine | None = None
 _lock = threading.Lock()
 # Allow concurrent checks so multi-user load does not queue behind one lock.
 # Cap via CHECK_CONCURRENCY — Hunspell/spylls is CPU-heavy.
-_check_slots = threading.Semaphore(max(1, int(settings.check_concurrency or 3)))
+_check_slots = threading.Semaphore(max(1, int(settings.check_concurrency or 4)))
 _harvest_lock = threading.Lock()
 
 
@@ -76,7 +76,7 @@ def run_engine_check(text: str, style: str) -> list[Correction]:
         if not acquired:
             raise CheckBusyError(
                 f"check slots full after {wait:.0f}s "
-                f"(concurrency={max(1, int(settings.check_concurrency or 3))})"
+                f"(concurrency={max(1, int(settings.check_concurrency or 4))})"
             )
     try:
         result = engine.check(text, style=style)

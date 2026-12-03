@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     frontend_dir: str = ""
     check_max_chars: int = 500_000
     # How many spell-checks may run at once on one machine (Hunspell is CPU-heavy).
-    check_concurrency: int = 2
+    check_concurrency: int = 4
     # Seconds to wait for a free check slot. <=0 = wait until free (no busy reject).
     check_queue_wait_seconds: float = 0.0
     # Optional shared Hunspell membership cache across APP instances (Upstash/Fly Redis).
