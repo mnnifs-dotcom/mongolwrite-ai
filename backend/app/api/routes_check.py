@@ -24,14 +24,15 @@ _log = logging.getLogger(__name__)
 
 
 def _run_or_busy(text: str, style: str) -> list[Correction]:
-    """Run the engine; surface overload as 503 instead of empty «Алдаагүй»."""
+    """Run the engine; queue until a slot is free (no user-facing busy reject)."""
     try:
         return run_engine_check(text, style)
     except CheckBusyError as exc:
+        # Only reachable if CHECK_QUEUE_WAIT_SECONDS > 0; keep quiet retryable 503.
         _log.warning("check busy: %s", exc)
         raise HTTPException(
             status_code=503,
-            detail="Одоо олон хүн зэрэг шалгаж байна. Хэсэг хүлээгээд дахин оролдоно уу.",
+            detail="Шалгалт түр саатав.",
         ) from exc
 
 UserDep = Annotated[dict | None, Depends(optional_user)]
