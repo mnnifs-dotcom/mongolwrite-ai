@@ -41,6 +41,9 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+if os.environ.get("MW_ADMIN_PASSWORD"):
+    settings.admin_password = os.environ["MW_ADMIN_PASSWORD"]
+
 if os.environ.get("VERCEL") or os.environ.get("CURSOR_APP_ID"):
     settings.app_env = "production"
     settings.legal_ingest_bot = False

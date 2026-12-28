@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -14,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import api_router
-from app.core import store
+from app.core import qpay, store
 from app.core.config import GENERATED_SECRET, settings
 from app.engine.warmup import keep_warm_loop, warm_now
 
@@ -100,6 +101,10 @@ class ApiGuardMiddleware(BaseHTTPMiddleware):
             site = request.headers.get("sec-fetch-site")
             if site is not None and site not in {"same-origin", "none"}:
                 return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        if store.serverless():
+            origin = request.headers.get("origin") or ""
+            if re.fullmatch(r"https://[a-z0-9.-]+", origin):
+                qpay.request_origin.set(origin)
         if _rate_limited(request):
             return JSONResponse({"detail": "Түр хүлээгээд дахин оролдоно уу."}, status_code=429)
         if not store.enabled():
