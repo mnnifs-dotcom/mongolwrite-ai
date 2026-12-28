@@ -91,7 +91,7 @@ def record_skip(word: str, rule_id: str = "") -> bool:
                 "updated_at": _now(),
             }
         )
-        _save(path, items)
+        _save(path, items[-5000:])
         return True
 
 

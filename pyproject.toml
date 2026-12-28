@@ -1,0 +1,22 @@
+[project]
+name = "mongolwrite"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "pydantic-settings>=2.6",
+  "orjson>=3.10",
+  "spylls>=0.1.7",
+  "python-docx>=1.1",
+  "python-multipart>=0.0.9",
+  "httpx>=0.28.1",
+  "google-auth>=2.35",
+  "requests>=2.32",
+  "mutagen>=1.47",
+  "redis>=5.0",
+  "rapidfuzz>=3.9",
+  "psycopg[binary]>=3.2",
+]
+
+[tool.vercel]
+entrypoint = "server:app"

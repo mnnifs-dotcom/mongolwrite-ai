@@ -10,7 +10,12 @@ from pydantic import BaseModel, Field
 
 from app.core import chimege
 from app.core.auth import require_admin
+from app.core.audio_probe import probe_duration
 from app.core.billing import (
+    STT_MAX_SUBMITS,
+    STT_OVERRUN_DETAIL,
+    mark_stt_overrun,
+    stt_overrun,
     clear_stt_job,
     complete_stt_order,
     create_stt_checkout,
@@ -28,6 +33,7 @@ from app.core.chimege_client import (
     is_failed_transcription,
 )
 from app.core.devices import DEVICE_HEADER, enforce_device
+from app.core.limits import require_checkout_budget
 from app.core.stt_jobs import (
     discard_job,
     get_job,
@@ -179,6 +185,7 @@ def stt_checkout(body: SttCheckoutRequest, user: AuthedUser) -> dict[str, Any]:
             status_code=400,
             detail="Файл хэт урт байна. Богино файл оруулна уу.",
         )
+    require_checkout_budget(str(user.get("id") or ""))
     try:
         return create_stt_checkout(
             duration_seconds=body.duration_seconds,
@@ -254,6 +261,8 @@ async def stt_transcribe(
     _require_order_owner(order, user)
     if order.get("status") != "paid":
         raise HTTPException(status_code=402, detail="Эхлээд төлбөрөө төлнө үү.")
+    if order.get("duration_overrun"):
+        raise HTTPException(status_code=402, detail=STT_OVERRUN_DETAIL)
     if order.get("consumed"):
         cached = str(order.get("transcription") or "").strip()
         existing_uuid = str(order.get("chimege_uuid") or "").strip()
@@ -335,6 +344,17 @@ async def stt_transcribe(
     if size < 2_000:
         raise HTTPException(status_code=400, detail="Аудио файл хэт жижиг байна.")
 
+    if int(order.get("submit_count") or 0) >= STT_MAX_SUBMITS:
+        raise HTTPException(status_code=409, detail="Дахин оролдох хязгаар дууссан.")
+    measured = probe_duration(audio)
+    if measured is not None and stt_overrun(order, measured):
+        raise HTTPException(status_code=402, detail=STT_OVERRUN_DETAIL)
+    if measured is None:
+        # Unknown container: cap bytes at a generous bitrate for the paid length.
+        paid_seconds = float(order.get("duration_seconds") or 0)
+        if size > paid_seconds * 48_000 + 256_000:
+            raise HTTPException(status_code=402, detail=STT_OVERRUN_DETAIL)
+
     user_id = str(user.get("id") or "")
     if user_id:
         enforce_device(user_id, x_mw_device_id)
@@ -353,6 +373,9 @@ async def stt_transcribe(
         user_id=user_id or None,
     )
     audio = b""
+    if job.get("phase") == "error":
+        discard_job(order_id)
+        raise HTTPException(status_code=502, detail=str(job.get("error") or "Хөрвүүлэлт амжилтгүй"))
     _log.info(
         "stt transcribe accepted order=%s bytes=%s phase=%s",
         order_id,
@@ -384,6 +407,16 @@ def stt_result(
     order_id = (order_id or "").strip()
     if is_pending_uuid(uuid) and not order_id:
         order_id = order_id_from_pending(uuid)
+
+    owned = get_stt_order(order_id, access_token) if order_id and access_token else None
+    if not owned:
+        raise HTTPException(status_code=404, detail="Захиалга олдсонгүй")
+    _require_order_owner(owned, user)
+    if owned.get("duration_overrun"):
+        raise HTTPException(status_code=402, detail=STT_OVERRUN_DETAIL)
+    bound_uuid = str(owned.get("chimege_uuid") or "").strip()
+    if uuid and not is_pending_uuid(uuid) and uuid != bound_uuid:
+        uuid = bound_uuid or pending_uuid(order_id)
 
     # Served transcript from a completed paid order (Chimege deletes UUID quickly).
     if order_id and access_token:
@@ -464,6 +497,10 @@ def stt_result(
     duration = float(row.get("duration") or 0)
     text = str(row.get("transcription") or "")
     order_completed = False
+    if duration > 0 and stt_overrun(owned, duration):
+        mark_stt_overrun(order_id, access_token=access_token)
+        discard_job(order_id)
+        raise HTTPException(status_code=402, detail=STT_OVERRUN_DETAIL)
 
     if done and is_failed_transcription(text):
         if order_id and access_token:

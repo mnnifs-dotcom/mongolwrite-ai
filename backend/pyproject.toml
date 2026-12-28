@@ -14,6 +14,10 @@ dependencies = [
   "httpx>=0.28.1",
   "google-auth>=2.35",
   "redis>=5.0",
+  "rapidfuzz>=3.9",
+  "psycopg[binary]>=3.2",
+  "requests>=2.32",
+  "mutagen>=1.47",
 ]
 
 [project.optional-dependencies]
@@ -35,6 +39,8 @@ only-include = ["app"]
 [tool.hatch.build.targets.wheel.force-include]
 "app/assets/fonts/cmdashitseden.ttf" = "app/assets/fonts/cmdashitseden.ttf"
 "app/assets/fonts/MongolianScript.ttf" = "app/assets/fonts/MongolianScript.ttf"
+"app/assets/native/libhunspell-1.7.so.0" = "app/assets/native/libhunspell-1.7.so.0"
+"app/assets/native/HUNSPELL-COPYRIGHT" = "app/assets/native/HUNSPELL-COPYRIGHT"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

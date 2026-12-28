@@ -217,7 +217,7 @@ def test_callback_verifies_before_activate(monkeypatch, tmp_path) -> None:
         json={"invoice_id": "inv-cb-1"},
     )
     assert response.status_code == 200
-    assert response.json()["order"]["status"] == "paid"
+    assert response.json()["status"] == "paid"
 
     from app.core.users import get_user, plan_is_active
 

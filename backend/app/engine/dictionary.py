@@ -9,7 +9,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.core import shared_cache
+from rapidfuzz.distance.Levenshtein import distance as _levenshtein
+
+from app.core import shared_cache, store
+from app.engine.native_hunspell import load_native, materialize
 from app.engine.frequency import load_frequency
 from app.engine.misspellings import lookup_misspelling
 from app.engine.legal_lexicon import load_legal_auto_lexicon, load_legal_frequency
@@ -36,7 +39,7 @@ def hunspell_base_path() -> Path:
 
 def persist_dir() -> Path:
     """Shared runtime volume (Fly mounts here)."""
-    path = _repo_root() / "data" / "persist"
+    path = store.scratch_dir() or _repo_root() / "data" / "persist"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -96,6 +99,9 @@ MN_LETTERS = tuple("абвгдеёжзийклмноөпрстуүфхцчшщъ
 
 def user_dictionary_path() -> Path:
     """Admin-approved lemmas. Prefer the Fly-mounted persist dir when present."""
+    scratch = store.scratch_dir()
+    if scratch is not None:
+        return persist_dir() / "user_dictionary.txt"
     persist = _repo_root() / "data" / "persist" / "user_dictionary.txt"
     legacy = _repo_root() / "data" / "user_dictionary.txt"
     if persist.exists() or persist.parent.is_dir():
@@ -161,10 +167,14 @@ def load_hunspell() -> Any:
     if _HUNSPELL_TRIED:
         return _HUNSPELL
     _HUNSPELL_TRIED = True
-    base = hunspell_base_path()
-    if not base.with_suffix(".dic").exists() or not base.with_suffix(".aff").exists():
+    base = materialize(hunspell_base_path())
+    if base is None:
         _HUNSPELL = None
         return None
+    native = load_native(base)
+    if native is not None:
+        _HUNSPELL = native
+        return _HUNSPELL
     from spylls.hunspell import Dictionary
 
     _HUNSPELL = Dictionary.from_files(str(base))
@@ -200,7 +210,7 @@ class DictionaryProvider:
         self._lookup_cache: dict[str, bool] = {}
         self._cache_lock = threading.RLock()
         # When sealed, contains() never calls Hunspell for unseen forms (long-doc fast path).
-        self._lookups_sealed = False
+        self._seal = threading.local()
         if frequency is not None:
             self._wiki_freq = {
                 key.casefold(): int(value)
@@ -368,11 +378,13 @@ class DictionaryProvider:
 
     @property
     def hunspell_stem_count(self) -> int:
-        path = hunspell_base_path().with_suffix(".dic")
-        if not path.exists():
+        base = materialize(hunspell_base_path())
+        if base is None:
             return 0
+        path = base.with_suffix(".dic")
         try:
-            first = path.read_text(encoding="utf-8", errors="ignore").splitlines()[0].strip()
+            with path.open(encoding="utf-8", errors="ignore") as handle:
+                first = handle.readline().strip()
             return int(first) if first.isdigit() else 0
         except (OSError, IndexError, ValueError):
             return 0
@@ -390,7 +402,7 @@ class DictionaryProvider:
         if cached is not None:
             shared_cache.record_l1_hit()
             return cached
-        if self._lookups_sealed:
+        if self.lookups_sealed:
             return False
         return self._probe_hunspell(folded)
 
@@ -404,6 +416,8 @@ class DictionaryProvider:
         ok = bool(self._hunspell.lookup(folded)) if self._hunspell is not None else False
         shared_cache.record_miss()
         with self._cache_lock:
+            if len(self._lookup_cache) > 300_000:
+                self._lookup_cache.clear()
             self._lookup_cache[folded] = ok
         shared_cache.set_hunspell_membership(folded, ok)
         return ok
@@ -445,14 +459,15 @@ class DictionaryProvider:
 
     def seal_lookups(self) -> None:
         """Stop Hunspell probes for forms not already in the lookup cache."""
-        self._lookups_sealed = True
+        self._seal.on = True
 
     def unseal_lookups(self) -> None:
-        self._lookups_sealed = False
+        self._seal.on = False
 
     @property
     def lookups_sealed(self) -> bool:
-        return self._lookups_sealed
+        # Per thread, so one long document never blinds a parallel check.
+        return getattr(self._seal, "on", False)
 
     def lookup_probed(self, word: str) -> bool:
         """True when Hunspell membership for this form is already cached."""
@@ -528,7 +543,7 @@ class DictionaryProvider:
         if cached is not None:
             shared_cache.record_l1_hit()
             return cached
-        if self._lookups_sealed:
+        if self.lookups_sealed:
             # Do not cache: stem probes during rules must not poison later checks.
             return False
         return self._probe_hunspell(folded)
@@ -545,7 +560,7 @@ class DictionaryProvider:
                 continue
             if folded in expand_case_forms({stem}):
                 return True
-            vowel = _last_vowel(stem)
+            vowel = _last_vowel(stem) or "-"
             if vowel in "аяуы":
                 link = "а"
             elif vowel in "оё":
@@ -750,7 +765,7 @@ class DictionaryProvider:
             chosen.append(item)
             if len(chosen) >= limit:
                 break
-        if len(self._suggest_cache) > 50_000:
+        if len(self._suggest_cache) > 20_000:
             self._suggest_cache.clear()
         self._suggest_cache[cache_key] = list(chosen)
         if preferred:
@@ -1084,7 +1099,7 @@ def _frequency_neighbors(
     first = word[:1]
     for length in range(max(1, n - 3), n + 4):
         for candidate in buckets.get((first, length), ()):
-            dist = _edit_distance(word, candidate)
+            dist = _near_distance(word, candidate)
             if dist < 1 or dist > 3:
                 continue
             freq = wiki_frequency(candidate)
@@ -1109,7 +1124,7 @@ def _wordlist_neighbors(
     first = word[:1]
     for length in range(max(1, n - 2), n + 3):
         for candidate in buckets.get((first, length), ()):
-            dist = _edit_distance(word, candidate)
+            dist = _near_distance(word, candidate)
             if dist == 1:
                 out.append((candidate, dist))
             elif dist == 2:
@@ -1240,6 +1255,10 @@ def _edit_distance(left: str, right: str) -> int:
         return 0
     if abs(len(left) - len(right)) > 3:
         return 99
+    dist = _levenshtein(left, right)
+    if dist <= 3:
+        return dist
+    # Keep the historical cutoff: 99 when some prefix row is already beyond 3.
     prev = list(range(len(right) + 1))
     for i, a in enumerate(left, start=1):
         current = [i]
@@ -1251,6 +1270,11 @@ def _edit_distance(left: str, right: str) -> int:
             return 99
         prev = current
     return prev[-1]
+
+
+def _near_distance(left: str, right: str) -> int:
+    """Distance when at most 3, otherwise 4."""
+    return _levenshtein(left, right, score_cutoff=3)
 
 
 def _is_edit_distance_one(left: str, right: str) -> bool:

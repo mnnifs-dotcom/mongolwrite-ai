@@ -157,12 +157,20 @@ def test_five_wrong_attempts_blocks_device(tmp_path, monkeypatch) -> None:
         assert str(exc) == "Сэргээх боломжгүй."
     assert public_status(device_id=device)["enabled"] is False
     assert public_status(device_id=device)["blocked"] is True
-    # Other devices still work.
+    # Rotating the device header does not reset the user's attempts.
     assert public_status(device_id="otherdevice1")["enabled"] is True
+    try:
+        claim_account(
+            account_id=account_id, last_four="4567", user_id="u-lock", device_id="otherdevice1"
+        )
+        raise AssertionError("expected block")
+    except ValueError as exc:
+        assert str(exc) == "Сэргээх боломжгүй."
+    upsert_google_user(sub="u-other", email="other@example.com")
     ok = claim_account(
         account_id=account_id,
         last_four="4567",
-        user_id="u-lock",
+        user_id="u-other",
         device_id="otherdevice1",
     )
     assert ok["ok"] is True
@@ -187,7 +195,7 @@ def test_restore_api_flow(tmp_path, monkeypatch) -> None:
                 "sub": "api-restore-1",
                 "email": "api-restore@example.com",
                 "name": "Api",
-                "picture": "",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com", "email_verified": True,
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())

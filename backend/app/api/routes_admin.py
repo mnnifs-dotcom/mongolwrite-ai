@@ -558,3 +558,17 @@ def admin_payment_restore_import(body: PaymentRestoreImport, _: AdminDep) -> dic
 @router.post("/payment-restore/clear-unclaimed")
 def admin_payment_restore_clear(_: AdminDep) -> dict[str, Any]:
     return admin_clear_unclaimed()
+
+
+class StorageImport(BaseModel):
+    files: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/storage/import")
+def storage_import(body: StorageImport, _: AdminDep) -> dict[str, Any]:
+    """Restore persisted state files (users, orders, lexicon) from a backup."""
+    from app.core import store
+
+    if not store.enabled():
+        raise HTTPException(status_code=409, detail="Өгөгдлийн сан тохируулаагүй")
+    return {"written": store.import_files(body.files)}

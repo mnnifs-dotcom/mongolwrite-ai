@@ -89,7 +89,7 @@ def test_free_user_check_limit(tmp_path, monkeypatch) -> None:
                 "sub": "free-limit-1",
                 "email": "free-limit@example.com",
                 "name": "Free",
-                "picture": "",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com", "email_verified": True,
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())

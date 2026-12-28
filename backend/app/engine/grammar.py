@@ -255,15 +255,6 @@ def _suggest_separate_particle(word: str, dictionary: DictionaryProvider) -> str
 def _suggest_glued_split(word: str, dictionary: DictionaryProvider) -> str | None:
     if len(word) < 7:
         return None
-    # Prefer a single-word lexicon neighbor (ажилтаны → ажилтны) over a space split.
-    # Use the fast suggest path — full neighbor search was dominating check latency
-    # on documents with many unknown forms.
-    for neighbor in dictionary.suggest_many(word, limit=2, fast=True):
-        folded_n = neighbor.casefold()
-        if " " in folded_n or not dictionary.in_wordlist(folded_n):
-            continue
-        if _edit_distance(word, folded_n) <= 2 or _is_adjacent_swap(word, folded_n):
-            return None
     hits: list[str] = []
     for i in range(3, len(word) - 3):
         left, right = word[:i], word[i:]
@@ -279,10 +270,19 @@ def _suggest_glued_split(word: str, dictionary: DictionaryProvider) -> str | Non
     unique = list(dict.fromkeys(hits))
     preferred = [item for item in unique if ", " in item]
     if len(preferred) == 1:
-        return preferred[0]
-    if len(unique) == 1:
-        return unique[0]
-    return None
+        split = preferred[0]
+    elif len(unique) == 1:
+        split = unique[0]
+    else:
+        return None
+    # Prefer a single-word lexicon neighbor (ажилтаны → ажилтны) over a space split.
+    for neighbor in dictionary.suggest_many(word, limit=3):
+        folded_n = neighbor.casefold()
+        if " " in folded_n or not dictionary.in_wordlist(folded_n):
+            continue
+        if _edit_distance(word, folded_n) <= 2 or _is_adjacent_swap(word, folded_n):
+            return None
+    return split
 
 
 def _glued(token: Token, suggested: str, explanation: str, rule_id: str) -> Correction:

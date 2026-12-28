@@ -6,8 +6,10 @@ Aligned with https://developer.qpay.mn/docs/merchant?version=2.0.0
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -26,10 +28,16 @@ class QPayError(RuntimeError):
     """Raised when QPay API returns an error response."""
 
 
+request_origin: ContextVar[str] = ContextVar("request_origin", default="")
+
+
 def callback_url(*, order_id: str = "") -> str:
     """Base webhook URL, optionally stamped with our order_id for reliable matching."""
     configured = settings.qpay_callback_url.strip()
     base = configured or "https://mongolwrite.com/api/v1/billing/qpay/callback"
+    origin = request_origin.get()
+    if origin and not os.environ.get("QPAY_CALLBACK_URL"):
+        base = f"{origin}/api/v1/billing/qpay/callback"
     oid = (order_id or "").strip()
     if not oid:
         return base
@@ -245,7 +253,7 @@ def check_invoice_paid(invoice_id: str) -> dict[str, Any]:
             or ""
         ).strip()
     return {
-        "paid": count > 0,
+        "paid": count > 0 and paid_amount > 0,
         "count": count,
         "paid_amount": paid_amount,
         "payment_id": payment_id,

@@ -283,12 +283,12 @@ def check_spelling(tokens: list[Token], dictionary: DictionaryProvider) -> list[
     # Neighbor search (suggest_many) is the slow path. Tiny budget + fast mode
     # keeps short letters helpful without letting junk spam stall the request.
     n_tokens = len(tokens)
-    if n_tokens > 1_200:
+    if n_tokens > 3_000:
         nearby_budget = 0
-    elif n_tokens > 400:
-        nearby_budget = 6
+    elif n_tokens > 2_000:
+        nearby_budget = 20
     else:
-        nearby_budget = 10
+        nearby_budget = 120
     budget = {"nearby": nearby_budget}
     for token in tokens:
         if len(corrections) >= _MAX_TOTAL:
@@ -422,9 +422,7 @@ def _spelling_decision(
             ):
                 return None
             if budget is not None and budget.get("nearby", 0) <= 0:
-                # Prefer a cheap unknown mark over a multi-second neighbor search.
-                if _is_implausible(word):
-                    return ("unknown",)
+                # Out of budget ≠ proven misspelling.
                 return None
             if budget is not None:
                 budget["nearby"] -= 1
@@ -432,7 +430,7 @@ def _spelling_decision(
             # Budget above already caps how many times we pay for this.
             alts = [
                 item
-                for item in dictionary.suggest_many(word, preferred=preferred, limit=2)
+                for item in dictionary.suggest_many(word, preferred=preferred, limit=3)
                 if _usable_suggestion(word, item)
             ]
             if alts:
