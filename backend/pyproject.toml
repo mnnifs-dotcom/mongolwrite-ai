@@ -17,6 +17,7 @@ dependencies = [
   "rapidfuzz>=3.9",
   "psycopg[binary]>=3.2",
   "requests>=2.32",
+  "mutagen>=1.47",
 ]
 
 [project.optional-dependencies]

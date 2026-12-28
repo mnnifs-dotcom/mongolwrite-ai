@@ -101,7 +101,7 @@ def test_google_login_device_limit(monkeypatch, tmp_path) -> None:
                 "email": "user@example.com",
                 "name": "Test User",
                 "picture": "https://example.com/a.png",
-                "aud": "test-client.apps.googleusercontent.com",
+                "aud": "test-client.apps.googleusercontent.com", "email_verified": True,
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())
@@ -174,7 +174,7 @@ def test_session_check_still_blocks_unknown_device(monkeypatch, tmp_path) -> Non
                 "sub": "google-sub-block",
                 "email": "block@example.com",
                 "name": "Block",
-                "picture": "", "aud": "test-client.apps.googleusercontent.com",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com", "email_verified": True,
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())
@@ -206,7 +206,7 @@ def test_logout_unregisters_current_device(tmp_path, monkeypatch) -> None:
                 "sub": "google-sub-2",
                 "email": "two@example.com",
                 "name": "Two",
-                "picture": "", "aud": "test-client.apps.googleusercontent.com",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com", "email_verified": True,
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())

@@ -12,6 +12,7 @@ dependencies = [
   "httpx>=0.28.1",
   "google-auth>=2.35",
   "requests>=2.32",
+  "mutagen>=1.47",
   "redis>=5.0",
   "rapidfuzz>=3.9",
   "psycopg[binary]>=3.2",

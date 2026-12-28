@@ -72,3 +72,26 @@ def test_state_round_trips_through_postgres(monkeypatch, tmp_path) -> None:
     assert item_id in (tmp_path / "two" / "feedback.json").read_text(encoding="utf-8")
     assert store.session_secret() == store.session_secret()
     store._synced.clear()
+
+
+def test_ai_is_not_used_for_guests(monkeypatch) -> None:
+    from app.api import routes_check
+    from app.main import app
+
+    monkeypatch.setattr(routes_check, "ai_enabled", lambda: True)
+    called: list[str] = []
+    monkeypatch.setattr(routes_check._ai, "check_text", lambda *a, **k: called.append("c") or [])
+    monkeypatch.setattr(routes_check._ai, "rewrite_text", lambda *a, **k: called.append("r") or "")
+    client = TestClient(app)
+    assert client.post("/api/v1/check/all", json={"text": "Сайн байна"}).status_code == 200
+    assert client.post("/api/v1/check/improve", json={"text": "Сайн байна"}).status_code == 200
+    assert client.post("/api/v1/check/ai", json={"text": "Сайн байна"}).status_code == 401
+    assert called == []
+
+
+def test_underpaid_invoice_is_not_accepted() -> None:
+    from app.core.billing import payment_covers_order
+
+    order = {"id": "o", "amount_mnt": 6000}
+    assert not payment_covers_order(order, {"paid": True, "paid_amount": 100})
+    assert payment_covers_order(order, {"paid": True, "paid_amount": 6000})

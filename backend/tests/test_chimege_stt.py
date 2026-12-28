@@ -394,3 +394,35 @@ def test_stt_payment_does_not_activate_plan(tmp_path, monkeypatch):
     assert refreshed.get("plan") == before_plan
     assert refreshed.get("plan_expires_at") == before_expires
     assert refreshed.get("plan") not in {"pro_3m", "pro_year"}
+
+
+def test_longer_audio_than_paid_is_refused(monkeypatch: pytest.MonkeyPatch):
+    chimege.update_admin(token="test-token", set_prepaid_seconds=3600)
+    calls: list[int] = []
+    monkeypatch.setattr(
+        "app.core.stt_jobs.submit_long",
+        lambda audio, token: calls.append(1) or {"uuid": "job-x", "duration": 120.0},
+    )
+    order_id, access_token = _paid_stt_order(duration_seconds=10)
+    client = _auth_client()
+    response = client.post(
+        "/api/v1/stt/transcribe",
+        data={"order_id": order_id, "access_token": access_token},
+        files={"file": ("long.wav", _silent_wav(120.0, rate=8_000), "audio/wav")},
+    )
+    assert response.status_code == 402
+    assert calls == []
+
+
+def test_provider_overrun_blocks_delivery(monkeypatch: pytest.MonkeyPatch):
+    chimege.update_admin(token="test-token", set_prepaid_seconds=3600)
+    order_id, access_token = _paid_stt_order(duration_seconds=10)
+    billing.bind_stt_job(
+        order_id, access_token=access_token, chimege_uuid="job-y", actual_duration_seconds=600
+    )
+    client = _auth_client()
+    response = client.get(
+        "/api/v1/stt/result",
+        params={"uuid": "job-y", "order_id": order_id, "access_token": access_token},
+    )
+    assert response.status_code == 402

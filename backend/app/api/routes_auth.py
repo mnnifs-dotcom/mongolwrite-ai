@@ -29,6 +29,8 @@ def _identity_from_info(info: dict[str, Any]) -> dict[str, str]:
     email = str(info.get("email") or "").strip()
     if not sub or not email:
         raise HTTPException(status_code=401, detail="Google бүртгэл дутуу")
+    if str(info.get("email_verified")).lower() != "true":
+        raise HTTPException(status_code=401, detail="Google имэйл баталгаажаагүй")
     return {
         "sub": sub,
         "email": email,

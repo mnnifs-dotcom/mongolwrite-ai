@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import time
 from typing import Annotated
 
 from fastapi import Cookie, HTTPException, Response
@@ -35,13 +36,16 @@ def _verify_and_extract(value: str) -> str | None:
     ).hexdigest()
     if not hmac.compare_digest(digest, expected):
         return None
-    if not payload.startswith("u:"):
+    if not payload.startswith("u2:"):
         return None
-    return payload[2:]
+    expires, _, user_id = payload[3:].partition(":")
+    if not expires.isdigit() or int(expires) < time.time() or not user_id:
+        return None
+    return user_id
 
 
 def set_user_cookie(response: Response, user_id: str) -> None:
-    token = _sign(f"u:{user_id}")
+    token = _sign(f"u2:{int(time.time()) + _SESSION_HOURS * 3600}:{user_id}")
     response.set_cookie(
         key=_COOKIE,
         value=token,

@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.core.config import settings
 from app.core.users import activate_plan_for_user, normalize_device_id, public_user
 from app.engine.dictionary import persist_dir
 
@@ -25,6 +26,7 @@ RESTORE_PLAN_ID = "pro_3m"
 LAST4_LEN = 4
 MIN_ACCOUNT_DIGITS = 5  # at least 1 visible prefix digit + 4 secret
 MAX_WRONG_ATTEMPTS = 5
+MAX_ACCOUNT_ATTEMPTS = 10
 BLOCKED_DETAIL = "Сэргээх боломжгүй."
 _DIGITS_RE = re.compile(r"\D+")
 
@@ -99,7 +101,7 @@ def _load() -> dict[str, Any]:
                 continue
             accounts.append(
                 {
-                    "id": str(item.get("id") or _account_id(number)),
+                    "id": _account_id(number),
                     "account_number": number,
                     "note": str(item.get("note") or "").strip()[:120],
                     "created_at": item.get("created_at") or _now(),
@@ -167,6 +169,15 @@ def device_is_blocked(device_id: str | None) -> bool:
         return bool(row.get("blocked")) or int(row.get("fails") or 0) >= MAX_WRONG_ATTEMPTS
 
 
+def _scope_key(scope: str, value: str) -> str:
+    return f"{scope}_{hashlib.sha256(value.encode('utf-8')).hexdigest()[:32]}"
+
+
+def _fails(data: dict[str, Any], key: str) -> int:
+    row = data.get("devices", {}).get(key)
+    return int(row.get("fails") or 0) if isinstance(row, dict) else 0
+
+
 def _record_failed_attempt(data: dict[str, Any], device_id: str | None) -> None:
     row = _device_row(data, device_id)
     if row is None:
@@ -192,7 +203,10 @@ def normalize_account(value: str) -> str:
 
 
 def _account_id(number: str) -> str:
-    digest = hashlib.sha256(number.encode("utf-8")).hexdigest()[:16]
+    # Keyed, so the public id cannot be used to brute-force the hidden digits.
+    digest = hmac.new(
+        settings.secret_key.encode("utf-8"), f"restore:{number}".encode(), hashlib.sha256
+    ).hexdigest()[:24]
     return f"acc_{digest}"
 
 
@@ -269,13 +283,21 @@ def public_status(*, device_id: str | None = None) -> dict[str, Any]:
     }
 
 
-def list_public_accounts(*, device_id: str | None = None) -> dict[str, Any]:
+def list_public_accounts(
+    *, device_id: str | None = None, user_id: str | None = None
+) -> dict[str, Any]:
     """Masked accounts still available to claim (signed-in users)."""
     if device_is_blocked(device_id):
         raise ValueError(BLOCKED_DETAIL)
+    if user_id and device_is_blocked(_scope_key("user", str(user_id))):
+        raise ValueError(BLOCKED_DETAIL)
     with _lock:
         data = _load()
-        items = [_public_row(row) for row in data["accounts"]]
+        items = [
+            _public_row(row)
+            for row in data["accounts"]
+            if _fails(data, _scope_key("acct", str(row["account_number"]))) < MAX_ACCOUNT_ATTEMPTS
+        ]
     return {
         "items": items,
         "count": len(items),
@@ -414,8 +436,11 @@ def claim_account(
     if device_is_blocked(device_id):
         raise ValueError(BLOCKED_DETAIL)
 
+    user_key = _scope_key("user", str(user_id))
     with _lock:
         data = _load()
+        if _fails(data, user_key) >= MAX_WRONG_ATTEMPTS:
+            raise ValueError(BLOCKED_DETAIL)
         normalized = normalize_device_id(device_id)
         if normalized:
             row = data.get("devices", {}).get(normalized)
@@ -440,13 +465,21 @@ def claim_account(
                     raise ValueError("Энэ данс аль хэдийн ашиглагдсан")
             raise ValueError("Данс олдсонгүй")
 
+        acct_key = _scope_key("acct", str(target["account_number"]))
+        if _fails(data, acct_key) >= MAX_ACCOUNT_ATTEMPTS:
+            raise ValueError(BLOCKED_DETAIL)
         expected = last4(str(target["account_number"]))
         if not hmac.compare_digest(expected, digits):
             _record_failed_attempt(data, device_id)
-            blocked_now = False
-            attempt_row = _device_row(data, device_id)
-            if attempt_row is not None:
-                blocked_now = bool(attempt_row.get("blocked"))
+            _record_failed_attempt(data, user_key)
+            acct_row = _device_row(data, acct_key)
+            if acct_row is not None:
+                acct_row["fails"] = int(acct_row.get("fails") or 0) + 1
+                acct_row["updated_at"] = _now()
+            blocked_now = (
+                _fails(data, user_key) >= MAX_WRONG_ATTEMPTS
+                or (normalized is not None and _fails(data, normalized) >= MAX_WRONG_ATTEMPTS)
+            )
             _save(data)
             if blocked_now:
                 raise ValueError(BLOCKED_DETAIL)
@@ -465,6 +498,7 @@ def claim_account(
         data["accounts"].pop(target_index)
         data["claims"].append(claim)
         _clear_device_fails(data, device_id)
+        _clear_device_fails(data, user_key)
         remaining = len(data["accounts"])
         _save(data)
         masked = claim["masked"]

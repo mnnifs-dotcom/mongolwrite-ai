@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.ai.keys import ai_enabled
 from app.ai.provider import OpenAIProvider
 from app.ai.validate import filter_bad_suggestions
+from app.core import limits
 from app.core.devices import DEVICE_HEADER, enforce_device
 from app.core.plans import effective_check_max_chars
 from app.core.user_auth import optional_user
@@ -80,8 +81,25 @@ def _word_count(text: str) -> int:
     return len([part for part in text.split() if part])
 
 
-def _ai_corrections(text: str, style: str) -> list[Correction]:
-    if not text.strip() or not ai_enabled():
+_AI_MAX_CHARS = 20_000
+
+
+def _ai_allowed(user: dict | None) -> bool:
+    """The paid AI provider is only for signed-in accounts."""
+    return bool(user and user.get("id")) and ai_enabled()
+
+
+def _take_ai_quota(user: dict | None, text: str) -> bool:
+    if not _ai_allowed(user) or len(text) > _AI_MAX_CHARS:
+        return False
+    assert user is not None
+    return limits.take("ai_user", str(user["id"]), 40, 86_400) and limits.take(
+        "ai_all", "all", 1_000, 86_400
+    )
+
+
+def _ai_corrections(text: str, style: str, user: dict | None = None) -> list[Correction]:
+    if not text.strip() or not _take_ai_quota(user, text):
         return []
     try:
         return filter_bad_suggestions(
@@ -92,7 +110,7 @@ def _ai_corrections(text: str, style: str) -> list[Correction]:
         return []
 
 
-def run_check(text: str, style: str) -> list[Correction]:
+def run_check(text: str, style: str, user: dict | None = None) -> list[Correction]:
     try:
         rules = _run_or_busy(text, style)
     except HTTPException:
@@ -100,7 +118,7 @@ def run_check(text: str, style: str) -> list[Correction]:
     except Exception:
         _log.exception("check failed")
         rules = []
-    extra = _ai_corrections(text, style)
+    extra = _ai_corrections(text, style, user)
     return rank_corrections([*rules, *extra])
 
 
@@ -123,7 +141,7 @@ def check_deterministic(
         corrections=corrections,
         word_count=_word_count(body.text),
         character_count=len(body.text),
-        ai_enabled=ai_enabled(),
+        ai_enabled=_ai_allowed(user),
     )
 
 
@@ -135,12 +153,12 @@ def check_all(
 ) -> CheckResponse:
     _assert_char_limit(body.text, user)
     _note_user_check(user, x_mw_device_id)
-    corrections = run_check(body.text, body.style)
+    corrections = run_check(body.text, body.style, user)
     return CheckResponse(
         corrections=corrections,
         word_count=_word_count(body.text),
         character_count=len(body.text),
-        ai_enabled=ai_enabled(),
+        ai_enabled=_ai_allowed(user),
     )
 
 
@@ -197,7 +215,7 @@ def improve_document(
     engine = get_engine()
     text = body.text
     applied = 0
-    if ai_enabled() and text.strip():
+    if text.strip() and _take_ai_quota(user, text):
         try:
             rewritten = _ai.rewrite_text(text, style=body.style)
             if rewritten != text:
@@ -207,14 +225,14 @@ def improve_document(
             raise HTTPException(status_code=502, detail="Ойлголт холбогдсонгүй") from exc
     else:
         text, applied = improve_text(engine, text, style=body.style)
-    corrections = run_check(text, body.style)
+    corrections = run_check(text, body.style, user)
     return ImproveResponse(
         text=text,
         applied_count=applied,
         corrections=corrections,
         word_count=_word_count(text),
         character_count=len(text),
-        ai_enabled=ai_enabled(),
+        ai_enabled=_ai_allowed(user),
     )
 
 
@@ -231,7 +249,9 @@ def check_ai(
             status_code=503,
             detail="Ойлголт ажиллахын тулд OpenAI түлхүүр оруулна уу.",
         )
-    corrections = _ai_corrections(body.text, body.style)
+    if not user:
+        raise HTTPException(status_code=401, detail="Нэвтрэх шаардлагатай")
+    corrections = _ai_corrections(body.text, body.style, user)
     return CheckResponse(
         corrections=corrections,
         word_count=_word_count(body.text),

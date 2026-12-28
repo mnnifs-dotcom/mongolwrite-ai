@@ -10,6 +10,7 @@ from typing import Any
 
 from app.core import chimege, store
 from app.core.billing import (
+    STT_OVERRUN_DETAIL,
     bind_stt_job,
     clear_stt_job,
     mark_stt_usage_recorded,
@@ -129,7 +130,7 @@ def start_submit_job(
             uuid = str(submitted.get("uuid") or "").strip()
             if not uuid:
                 raise ChimegeError("Chimege UUID ирсэнгүй.", status_code=502)
-            bind_stt_job(
+            bound = bind_stt_job(
                 order_id,
                 access_token=access_token,
                 chimege_uuid=uuid,
@@ -150,6 +151,8 @@ def start_submit_job(
                     chimege_uuid=uuid,
                 )
                 mark_stt_usage_recorded(order_id, access_token=access_token)
+            if bound.get("duration_overrun"):
+                raise ChimegeError(STT_OVERRUN_DETAIL, status_code=402)
             _set_job(
                 order_id,
                 phase="ready",

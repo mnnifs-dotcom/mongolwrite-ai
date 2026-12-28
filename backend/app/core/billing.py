@@ -24,7 +24,14 @@ _log = logging.getLogger(__name__)
 # Speech-to-text one-shot invoices (no plan activation).
 STT_PRODUCT_KIND = "stt"
 STT_MIN_BILLABLE_SECONDS = 60.0
-STT_DURATION_SLACK = 1.25  # allow Chimege duration slightly over quoted length
+STT_DURATION_SLACK = 1.05  # allow Chimege duration slightly over quoted length
+STT_MAX_SUBMITS = 3
+STT_OVERRUN_DETAIL = "Аудио төлсөн хугацаанаас урт байна."
+
+
+def stt_overrun(order: dict[str, Any], seconds: float) -> bool:
+    paid = float(order.get("duration_seconds") or 0)
+    return paid <= 0 or seconds > paid * STT_DURATION_SLACK + 2
 
 
 def _orders_path() -> Path:
@@ -372,9 +379,9 @@ def bind_stt_job(
         if existing_uuid:
             # Keep the first submitted job — client can resume polling it.
             return dict(order)
-        paid_seconds = float(order.get("duration_seconds") or 0)
         actual = max(0.0, float(actual_duration_seconds))
-        overrun = bool(paid_seconds > 0 and actual > paid_seconds * STT_DURATION_SLACK + 1)
+        overrun = stt_overrun(order, actual)
+        order["submit_count"] = int(order.get("submit_count") or 0) + 1
         stamped = _iso(_now())
         order["chimege_uuid"] = (chimege_uuid or "")[:80]
         order["actual_duration_seconds"] = round(actual, 2)
@@ -385,6 +392,18 @@ def bind_stt_job(
         orders[order_id] = order
         _save_orders(orders)
         return dict(order)
+
+
+def mark_stt_overrun(order_id: str, *, access_token: str) -> None:
+    with _lock:
+        orders = _load_orders()
+        order = orders.get(order_id)
+        if not order or not _access_token_ok(str(order.get("access_token") or ""), access_token):
+            return
+        order["duration_overrun"] = True
+        order["note"] = STT_OVERRUN_DETAIL
+        order["updated_at"] = _iso(_now())
+        _save_orders(orders)
 
 
 def mark_stt_usage_recorded(order_id: str, *, access_token: str) -> dict[str, Any] | None:
@@ -424,6 +443,8 @@ def clear_stt_job(
         expected = str(order.get("access_token") or "")
         if not _access_token_ok(expected, access_token):
             return None
+        if order.get("duration_overrun"):
+            return dict(order)
         if order.get("consumed") and str(order.get("transcription") or "").strip():
             return dict(order)
         order["chimege_uuid"] = None
@@ -495,6 +516,8 @@ def complete_stt_order(
             raise ValueError("Төлбөрийн эрх буруу.")
         if order.get("status") != "paid":
             raise ValueError("Эхлээд төлбөрөө төлнө үү.")
+        if order.get("duration_overrun"):
+            raise ValueError(STT_OVERRUN_DETAIL)
         if order.get("consumed"):
             # Refresh cached transcript if a later poll still has text.
             text = (transcription or "").strip()
@@ -601,6 +624,21 @@ def mark_order_paid(order_id: str, *, qpay_payment_id: str = "") -> dict[str, An
     return snapshot
 
 
+def payment_covers_order(order: dict[str, Any], result: dict[str, Any]) -> bool:
+    """True only when QPay reports the full order amount as paid."""
+    if not result.get("paid"):
+        return False
+    try:
+        paid = float(result.get("paid_amount") or 0)
+        due = float(order.get("amount_mnt") or 0)
+    except (TypeError, ValueError):
+        return False
+    if due <= 0 or paid + 0.01 < due:
+        _log.warning("QPay amount mismatch for order %s", order.get("id"))
+        return False
+    return True
+
+
 def sync_order_payment(order: dict[str, Any]) -> dict[str, Any]:
     """Ask QPay whether this order's invoice is paid; activate if confirmed."""
     if order.get("status") == "paid":
@@ -615,7 +653,7 @@ def sync_order_payment(order: dict[str, Any]) -> dict[str, Any]:
     except QPayError:
         _log.exception("QPay payment check failed for %s", invoice_id)
         return order
-    if not result.get("paid"):
+    if not payment_covers_order(order, result):
         return order
     updated = mark_order_paid(
         str(order["id"]),

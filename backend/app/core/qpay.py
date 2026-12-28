@@ -253,7 +253,7 @@ def check_invoice_paid(invoice_id: str) -> dict[str, Any]:
             or ""
         ).strip()
     return {
-        "paid": count > 0,
+        "paid": count > 0 and paid_amount > 0,
         "count": count,
         "paid_amount": paid_amount,
         "payment_id": payment_id,

@@ -15,16 +15,24 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import api_router
-from app.core import qpay, store
+from app.core import limits, qpay, store
 from app.core.config import GENERATED_SECRET, settings
 from app.engine.warmup import keep_warm_loop, warm_now
 
 _log = logging.getLogger(__name__)
 _CALLBACK = "/api/v1/billing/qpay/callback"
-# Per-instance request budgets for anonymous write endpoints.
-_LIMITS = {"/api/v1/feedback": (10, 600), "/api/v1/dictionary/skip": (120, 600),
-           "/api/v1/admin/login": (10, 600)}
-_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+# Durable budgets for login and anonymous writes.
+_LIMITS = {
+    "/api/v1/feedback": ("feedback", 10, 600),
+    "/api/v1/dictionary/skip": ("skip", 120, 600),
+    "/api/v1/admin/login": ("admin_login", 10, 600),
+}
+# Cheap per-instance budget for the rest of the API.
+_hits: dict[str, deque[float]] = defaultdict(deque)
+
+# Money and account writes run one at a time across instances.
+_SERIAL_PREFIXES = ("/api/v1/billing/", "/api/v1/auth/", "/api/v1/admin/", "/api/v1/stt/checkout",
+                    "/api/v1/stt/orders/")
 
 PUBLIC_HOST = "mongolwrite.com"
 # Serve fly.dev directly (cheap shared VM). Only www → apex.
@@ -63,22 +71,30 @@ def _frontend_dir() -> Path | None:
 
 
 def _rate_limited(request: Request) -> bool:
-    limit = _LIMITS.get(request.url.path)
-    if limit is None or request.method != "POST" or settings.app_env != "production":
+    if settings.app_env != "production":
         return False
-    count, window = limit
-    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    ip = ip or (request.client.host if request.client else "")
+    ip = limits.client_ip(request)
     if len(_hits) > 10_000:
         _hits.clear()
-    bucket = _hits[(request.url.path, ip)]
+    bucket = _hits[ip]
     now = time.monotonic()
-    while bucket and now - bucket[0] > window:
+    while bucket and now - bucket[0] > 60:
         bucket.popleft()
-    if len(bucket) >= count:
+    if len(bucket) >= 240:
         return True
     bucket.append(now)
     return False
+
+
+def _over_budget(request: Request) -> bool:
+    limit = _LIMITS.get(request.url.path)
+    if limit is None or request.method != "POST" or settings.app_env != "production":
+        return False
+    name, count, window = limit
+    if not limits.take(name, limits.client_ip(request), count, window):
+        return True
+    # Global ceiling bounds storage growth from many addresses.
+    return not limits.take(f"{name}_all", "all", count * 50, window)
 
 
 _secret_loaded = threading.Event()
@@ -110,21 +126,38 @@ class ApiGuardMiddleware(BaseHTTPMiddleware):
         if not store.enabled():
             if os.environ.get("CURSOR_APP_ID"):
                 return JSONResponse({"detail": "Өгөгдлийн сан холбогдоогүй."}, status_code=503)
+            if await asyncio.to_thread(_over_budget, request):
+                return JSONResponse({"detail": "Түр хүлээгээд дахин оролдоно уу."}, status_code=429)
             return await call_next(request)
+        serial = path.startswith(_SERIAL_PREFIXES) and (
+            request.method not in {"GET", "HEAD", "OPTIONS"} or path == _CALLBACK
+        )
+        handle = None
         try:
-            if not _secret_loaded.is_set():
-                await asyncio.to_thread(_load_secret)
-            await asyncio.to_thread(store.pull)
-        except Exception:
-            _log.exception("state pull failed")
-            return JSONResponse({"detail": "Шалгалт түр саатав."}, status_code=503)
-        response = await call_next(request)
-        try:
-            await asyncio.to_thread(store.push)
-        except Exception:
-            _log.exception("state push failed")
-            return JSONResponse({"detail": "Хадгалж чадсангүй."}, status_code=503)
-        return response
+            try:
+                if not _secret_loaded.is_set():
+                    await asyncio.to_thread(_load_secret)
+                if serial:
+                    handle = await asyncio.to_thread(store.exclusive)
+                await asyncio.to_thread(store.pull, force=serial)
+            except Exception:
+                _log.exception("state pull failed")
+                return JSONResponse({"detail": "Шалгалт түр саатав."}, status_code=503)
+            if await asyncio.to_thread(_over_budget, request):
+                response = JSONResponse(
+                    {"detail": "Түр хүлээгээд дахин оролдоно уу."}, status_code=429
+                )
+            else:
+                response = await call_next(request)
+            try:
+                await asyncio.to_thread(store.push)
+            except Exception:
+                _log.exception("state push failed")
+                return JSONResponse({"detail": "Хадгалж чадсангүй."}, status_code=503)
+            return response
+        finally:
+            if handle is not None:
+                await asyncio.to_thread(store.release, handle)
 
 
 @asynccontextmanager

@@ -262,6 +262,27 @@ def push() -> None:
             _synced.pop(path)
 
 
+def exclusive() -> Any:
+    """Hold a cross-instance lock for one request; returns a handle for release()."""
+    import psycopg
+
+    conn = psycopg.connect(database_url(), connect_timeout=10, prepare_threshold=None)
+    try:
+        conn.execute("set local lock_timeout = '20s'")
+        conn.execute("select pg_advisory_xact_lock(7272742)")
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+def release(conn: Any) -> None:
+    try:
+        conn.rollback()
+    finally:
+        conn.close()
+
+
 def session_secret() -> str:
     """Stable signing key shared by every instance, generated once."""
     with _lock:

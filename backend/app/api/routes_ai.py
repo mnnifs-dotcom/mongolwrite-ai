@@ -28,7 +28,7 @@ def get_settings(
     user: Annotated[dict | None, Depends(optional_user)] = None,
 ) -> SettingsResponse:
     return SettingsResponse(
-        ai_enabled=ai_enabled(),
+        ai_enabled=bool(user) and ai_enabled(),
         check_max_chars=effective_check_max_chars(user),
         google_client_id=settings.google_client_id or None,
     )

@@ -12,12 +12,14 @@ from app.core.billing import (
     find_order_by_qpay_invoice_id,
     get_order,
     list_orders_for_user,
+    payment_covers_order,
     public_order,
     qpay_configured,
     sync_order_payment,
 )
 from app.core.config import settings
 from app.core.devices import DEVICE_HEADER, require_device_header
+from app.core.limits import require_checkout_budget
 from app.core.payment_restore import claim_account, list_public_accounts, public_status
 from app.core.qpay import QPayError, check_invoice_paid
 from app.core.user_auth import require_user
@@ -86,7 +88,7 @@ def _complete_verified_payment(order: dict[str, Any], *, invoice_id: str = "") -
     except QPayError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    if not result.get("paid"):
+    if not payment_covers_order(order, result):
         return order
 
     from app.core.billing import mark_order_paid
@@ -108,6 +110,7 @@ def billing_checkout(
     body: CheckoutRequest,
     user: Annotated[dict, Depends(require_user)],
 ) -> dict[str, Any]:
+    require_checkout_budget(str(user["id"]))
     try:
         return create_checkout(
             user_id=str(user["id"]),
@@ -163,9 +166,8 @@ def billing_restore_accounts(
     device_id: Annotated[str, Depends(require_device_header)],
 ) -> dict[str, Any]:
     """Masked bank accounts available for one-time payment restore."""
-    _ = user
     try:
-        return list_public_accounts(device_id=device_id)
+        return list_public_accounts(device_id=device_id, user_id=str(user["id"]))
     except ValueError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
