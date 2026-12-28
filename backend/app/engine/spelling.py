@@ -280,15 +280,15 @@ def check_spelling(tokens: list[Token], dictionary: DictionaryProvider) -> list[
     form_counts: dict[str, int] = {}
     _MAX_PER_FORM = 5
     _MAX_TOTAL = 800
-    # Neighbor search is the slow path. On long docs skip it entirely — orthography
-    # rules + unknown marks are enough, and suggest_many was dominating wall time.
+    # Neighbor search (suggest_many) is the slow path. Tiny budget + fast mode
+    # keeps short letters helpful without letting junk spam stall the request.
     n_tokens = len(tokens)
-    if n_tokens > 3_000:
+    if n_tokens > 1_200:
         nearby_budget = 0
-    elif n_tokens > 2_000:
-        nearby_budget = 20
+    elif n_tokens > 400:
+        nearby_budget = 6
     else:
-        nearby_budget = 120
+        nearby_budget = 10
     budget = {"nearby": nearby_budget}
     for token in tokens:
         if len(corrections) >= _MAX_TOTAL:
@@ -351,7 +351,9 @@ def _spelling_decision(
                 budget["nearby"] -= 1
             extras = [
                 item
-                for item in dictionary.suggest_many(word, preferred=preferred, limit=3)
+                for item in dictionary.suggest_many(
+                    word, preferred=preferred, limit=2, fast=True
+                )
                 if item != misspelled and _usable_suggestion(word, item)
             ]
         return ("hit", misspelled, "common_misspelling", extras)
@@ -420,13 +422,17 @@ def _spelling_decision(
             ):
                 return None
             if budget is not None and budget.get("nearby", 0) <= 0:
-                # Out of budget ≠ proven misspelling.
+                # Prefer a cheap unknown mark over a multi-second neighbor search.
+                if _is_implausible(word):
+                    return ("unknown",)
                 return None
             if budget is not None:
                 budget["nearby"] -= 1
+            # Full suggest (not fast): need insert/suffix neighbors like технолга→технологи.
+            # Budget above already caps how many times we pay for this.
             alts = [
                 item
-                for item in dictionary.suggest_many(word, preferred=preferred, limit=3)
+                for item in dictionary.suggest_many(word, preferred=preferred, limit=2)
                 if _usable_suggestion(word, item)
             ]
             if alts:

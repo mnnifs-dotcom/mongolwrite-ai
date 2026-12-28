@@ -196,7 +196,7 @@ class DictionaryProvider:
         self._near: dict[tuple[str, int], list[str]] = {}
         self._index_near()
         self._hunspell = load_hunspell() if (use_hunspell and words is None) else None
-        self._suggest_cache: dict[tuple[str, int], list[str]] = {}
+        self._suggest_cache: dict[tuple[str, int, bool], list[str]] = {}
         self._lookup_cache: dict[str, bool] = {}
         self._cache_lock = threading.RLock()
         # When sealed, contains() never calls Hunspell for unseen forms (long-doc fast path).
@@ -613,11 +613,13 @@ class DictionaryProvider:
         word: str,
         limit: int = 8,
         preferred: set[str] | None = None,
+        *,
+        fast: bool = False,
     ) -> list[str]:
         folded = word.casefold()
         if self.contains(folded):
             return []
-        cache_key = (folded, limit)
+        cache_key = (folded, limit, bool(fast))
         cached = self._suggest_cache.get(cache_key)
         if cached is not None:
             if not preferred:
@@ -642,23 +644,29 @@ class DictionaryProvider:
         for candidate in _adjacent_swaps(folded):
             _take(candidate)
 
-        phases = [
-            _edit_candidates(folded, inserts=False),
-            _consonant_inserts(folded),
-            _suffix_vowel_inserts(folded),
-        ]
+        # Fast path for live checks: swaps + distance-1 edits + cheap Hunspell only.
+        # Full neighbor search is reserved for admin/harvest where latency is fine.
+        phases = (
+            [_edit_candidates(folded, inserts=False)]
+            if fast
+            else [
+                _edit_candidates(folded, inserts=False),
+                _consonant_inserts(folded),
+                _suffix_vowel_inserts(folded),
+            ]
+        )
         for batch in phases:
             for candidate, _score in batch:
                 _take(candidate)
             if len(found) >= limit:
                 break
-        if len(found) < limit:
+        if not fast and len(found) < limit:
             for candidate, _score in _wordlist_neighbors(folded, self._near, self._seed):
                 _take(candidate)
-        if len(found) < limit:
+        if not fast and len(found) < limit:
             for candidate, _score in _edit_candidates(folded, inserts=True):
                 _take(candidate)
-        if self._freq_near:
+        if not fast and self._freq_near:
             for candidate, _score in _frequency_neighbors(
                 folded, self._freq_near, self.wiki_frequency, _FREQ_TRUST
             ):
@@ -686,7 +694,7 @@ class DictionaryProvider:
                     continue
                 seen.add(candidate)
                 found.append(candidate)
-                if len(found) >= max(limit, 8):
+                if len(found) >= (limit if fast else max(limit, 8)):
                     break
         same = [item for item in found if item[:1] == folded[:1]]
         pool = same or found

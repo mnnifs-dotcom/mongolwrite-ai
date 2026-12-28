@@ -256,7 +256,9 @@ def _suggest_glued_split(word: str, dictionary: DictionaryProvider) -> str | Non
     if len(word) < 7:
         return None
     # Prefer a single-word lexicon neighbor (ажилтаны → ажилтны) over a space split.
-    for neighbor in dictionary.suggest_many(word, limit=3):
+    # Use the fast suggest path — full neighbor search was dominating check latency
+    # on documents with many unknown forms.
+    for neighbor in dictionary.suggest_many(word, limit=2, fast=True):
         folded_n = neighbor.casefold()
         if " " in folded_n or not dictionary.in_wordlist(folded_n):
             continue
