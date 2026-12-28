@@ -20,7 +20,7 @@ services:
       - key: CHECK_CONCURRENCY
         value: "1"
       - key: CHECK_QUEUE_WAIT_SECONDS
-        value: "15"
+        value: "0"
       - key: SECRET_KEY
         generateValue: true
       - key: ADMIN_USERNAME
@@ -40,4 +40,6 @@ services:
       - key: QPAY_BASE_URL
         sync: false
       - key: QPAY_CALLBACK_URL
+        sync: false
+      - key: DATABASE_URL
         sync: false

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app.core import store
 from app.core.plans import (
     DEFAULT_PLAN,
     TRIAL_DURATION_DAYS,
@@ -246,6 +247,13 @@ def touch_last_check(user_id: str) -> dict[str, Any] | None:
         except Exception:
             pass
 
+    if store.serverless():
+        # Serverless instances freeze after the response; write inline, throttled.
+        row = get_user(user_id) or {}
+        last = _parse_iso(str(row.get("last_check_at") or "") or None)
+        if last is None or datetime.now(timezone.utc) - last > timedelta(minutes=5):
+            _run()
+        return None
     threading.Thread(target=_run, name="touch-last-check", daemon=True).start()
     return None
 
@@ -330,6 +338,11 @@ def register_or_touch_device(
         devices = _devices_from_row(row)
         for item in devices:
             if item["id"] == normalized:
+                if touch_async and store.serverless():
+                    seen = _parse_iso(str(item.get("last_seen_at") or "") or None)
+                    if seen is not None and datetime.now(timezone.utc) - seen < timedelta(minutes=5):
+                        return list(devices)
+                    touch_async = False
                 if touch_async:
                     # Known device — do not block the check path on disk I/O.
                     def _touch() -> None:

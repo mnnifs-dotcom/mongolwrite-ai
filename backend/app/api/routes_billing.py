@@ -16,6 +16,7 @@ from app.core.billing import (
     qpay_configured,
     sync_order_payment,
 )
+from app.core.config import settings
 from app.core.devices import DEVICE_HEADER, require_device_header
 from app.core.payment_restore import claim_account, list_public_accounts, public_status
 from app.core.qpay import QPayError, check_invoice_paid
@@ -64,10 +65,13 @@ def _resolve_order_from_callback(
 
 def _complete_verified_payment(order: dict[str, Any], *, invoice_id: str = "") -> dict[str, Any]:
     """Verify with QPay payment/check, then activate. Never trust callback alone."""
-    qpay_invoice = (invoice_id or str(order.get("qpay_invoice_id") or "")).strip()
+    # Only the invoice we created for this order can settle it.
+    qpay_invoice = str(order.get("qpay_invoice_id") or "").strip()
+    if invoice_id and qpay_invoice and invoice_id != qpay_invoice:
+        raise HTTPException(status_code=400, detail="QPay invoice_id таарахгүй")
     if not qpay_invoice:
-        # Credentials not wired yet — allow legacy test activation only when QPay unset.
-        if not qpay_configured():
+        # Credentials not wired yet — allow legacy test activation only outside production.
+        if not qpay_configured() and settings.app_env != "production":
             from app.core.billing import mark_order_paid
 
             updated = mark_order_paid(str(order["id"]))
@@ -234,7 +238,7 @@ async def qpay_callback(
         raise HTTPException(status_code=404, detail="Захиалга олдсонгүй")
 
     if order.get("status") == "paid":
-        return {"ok": True, "order": public_order(order)}
+        return {"ok": True, "status": order.get("status")}
 
     updated = _complete_verified_payment(order, invoice_id=resolved_invoice)
-    return {"ok": True, "order": public_order(updated)}
+    return {"ok": True, "status": updated.get("status")}

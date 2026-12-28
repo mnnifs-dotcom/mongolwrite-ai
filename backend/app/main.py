@@ -1,15 +1,29 @@
+import asyncio
+import logging
+import os
+import threading
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import api_router
-from app.core.config import settings
+from app.core import store
+from app.core.config import GENERATED_SECRET, settings
 from app.engine.warmup import keep_warm_loop, warm_now
+
+_log = logging.getLogger(__name__)
+_CALLBACK = "/api/v1/billing/qpay/callback"
+# Per-instance request budgets for anonymous write endpoints.
+_LIMITS = {"/api/v1/feedback": (10, 600), "/api/v1/dictionary/skip": (120, 600),
+           "/api/v1/admin/login": (10, 600)}
+_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
 PUBLIC_HOST = "mongolwrite.com"
 # Serve fly.dev directly (cheap shared VM). Only www → apex.
@@ -47,12 +61,83 @@ def _frontend_dir() -> Path | None:
     return None
 
 
+def _rate_limited(request: Request) -> bool:
+    limit = _LIMITS.get(request.url.path)
+    if limit is None or request.method != "POST" or settings.app_env != "production":
+        return False
+    count, window = limit
+    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    ip = ip or (request.client.host if request.client else "")
+    if len(_hits) > 10_000:
+        _hits.clear()
+    bucket = _hits[(request.url.path, ip)]
+    now = time.monotonic()
+    while bucket and now - bucket[0] > window:
+        bucket.popleft()
+    if len(bucket) >= count:
+        return True
+    bucket.append(now)
+    return False
+
+
+_secret_loaded = threading.Event()
+
+
+def _load_secret() -> None:
+    if GENERATED_SECRET and store.enabled():
+        settings.secret_key = store.session_secret()
+    _secret_loaded.set()
+
+
+class ApiGuardMiddleware(BaseHTTPMiddleware):
+    """Same-origin writes, light rate limits, and database-backed state sync."""
+
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if not path.startswith("/api/"):
+            return await call_next(request)
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and path != _CALLBACK:
+            site = request.headers.get("sec-fetch-site")
+            if site is not None and site not in {"same-origin", "none"}:
+                return JSONResponse({"detail": "Forbidden"}, status_code=403)
+        if _rate_limited(request):
+            return JSONResponse({"detail": "Түр хүлээгээд дахин оролдоно уу."}, status_code=429)
+        if not store.enabled():
+            if os.environ.get("CURSOR_APP_ID"):
+                return JSONResponse({"detail": "Өгөгдлийн сан холбогдоогүй."}, status_code=503)
+            return await call_next(request)
+        try:
+            if not _secret_loaded.is_set():
+                await asyncio.to_thread(_load_secret)
+            await asyncio.to_thread(store.pull)
+        except Exception:
+            _log.exception("state pull failed")
+            return JSONResponse({"detail": "Шалгалт түр саатав."}, status_code=503)
+        response = await call_next(request)
+        try:
+            await asyncio.to_thread(store.push)
+        except Exception:
+            _log.exception("state push failed")
+            return JSONResponse({"detail": "Хадгалж чадсангүй."}, status_code=503)
+        return response
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    import asyncio
-
     from app.engine.legal_bot import legal_ingest_loop
 
+    if store.enabled():
+        await asyncio.to_thread(store.pull, force=True)
+        await asyncio.to_thread(_load_secret)
+    if store.serverless():
+        from app.engine.metrics import mark_ready
+        from app.engine.runtime import get_engine
+
+        t0 = time.perf_counter()
+        await asyncio.to_thread(get_engine)
+        mark_ready(warmup_ms=(time.perf_counter() - t0) * 1000)
+        yield
+        return
     # Load Hunspell and run sample checks before traffic — no admin button needed.
     await asyncio.to_thread(warm_now)
     stop = asyncio.Event()
@@ -66,27 +151,35 @@ async def lifespan(_app: FastAPI):
         await legal_task
 
 
-app = FastAPI(title="MongolWrite AI", version="0.1.0", lifespan=lifespan)
-_frontend = _frontend_dir()
+_production = settings.app_env == "production"
+app = FastAPI(
+    title="MongolWrite AI",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=None if _production else "/docs",
+    redoc_url=None if _production else "/redoc",
+    openapi_url=None if _production else "/openapi.json",
+)
+_frontend = None if store.serverless() else _frontend_dir()
 _origins = {
     settings.frontend_origin,
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
     "https://mongolwrite.com",
     "https://www.mongolwrite.com",
 }
-_allow_all = settings.app_env == "production"
+if not _production:
+    _origins |= {"http://localhost:3000", "http://127.0.0.1:3000"}
+app.add_middleware(ApiGuardMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if _allow_all else sorted(_origins),
+    allow_origins=sorted(_origins),
     allow_origin_regex=None
-    if _allow_all
+    if _production
     else r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?",
-    allow_credentials=not _allow_all,
+    allow_credentials=not _production,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-if settings.app_env == "production":
+if _production and not store.serverless():
     app.add_middleware(CanonicalHostMiddleware)
 app.include_router(api_router)
 

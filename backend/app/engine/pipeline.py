@@ -18,17 +18,9 @@ _log = logging.getLogger(__name__)
 # Glued-word grammar hits are remapped to SPELLING below.
 _KEEP = {Category.SPELLING, Category.REDUNDANCY}
 
-# Above this size, prefetch + seal Hunspell so mid/long checks stay snappy.
-_LONG_DOC_CHARS = 8_000
-
-
-def _hunspell_warm_budget(char_count: int) -> float:
-    """Spend less wall time warming mid-size docs; keep headroom for huge ones."""
-    if char_count >= 80_000:
-        return 2.0
-    if char_count >= 30_000:
-        return 1.2
-    return 0.7
+# Above this size, prefetch + seal Hunspell so 58–100k checks finish quickly.
+_LONG_DOC_CHARS = 20_000
+_LONG_DOC_HUNSPELL_BUDGET_S = 2.5
 
 
 class LanguageEngine:
@@ -45,7 +37,7 @@ class LanguageEngine:
         if long_doc:
             self.dictionary.warm_document_lookups(
                 (token.text for token in tokens),
-                budget_seconds=_hunspell_warm_budget(len(text)),
+                budget_seconds=_LONG_DOC_HUNSPELL_BUDGET_S,
                 skip=_is_implausible,
             )
             self.dictionary.seal_lookups()

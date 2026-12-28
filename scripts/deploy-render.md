@@ -1,22 +1,9 @@
-# Hosting (би өөрөө Fly дээр асаасан)
+# Render Free (нөөц хостинг)
 
-Render мөнгө нэхдэг / карт шаарддаг тул ашиглаагүй.
+1. https://dashboard.render.com → **New** → **Web Service**
+2. GitHub: `mnnifs-dotcom/mongolwrite-ai`, Runtime: **Docker**, Instance type: **Free**
+3. Карт холбохгүй, **Upgrade** дарахгүй.
+4. Environment: `ADMIN_PASSWORD`, `GOOGLE_CLIENT_ID`, QPay түлхүүрүүд.
+5. Мэдээлэл хадгалахын тулд үнэгүй Postgres-ийн `DATABASE_URL` (`postgresql://...`) нэмнэ.
 
-## Одоо ажиллаж байгаа
-
-- App: **shared-cpu-1x / 2GB** + **auto-stop** (idle үед унтарна → төлбөр бараг 0)
-- URL: https://mongolwrite-ai.fly.dev/
-- **performance-1x биш** — өмнөх үнэтэй VM биш
-
-## mongolwrite.com DNS (чиний талд 1 мөр)
-
-Домэйн хуучин IP (`66.241.124.152`) руу зааж байна. Шинэ:
-
-```
-A  mongolwrite.com      → 66.241.125.191
-A  www.mongolwrite.com   → 66.241.125.191
-```
-
-(эсвэл Fly-ийн заасан CNAME). Дараа нь SSL автоматаар батална.
-
-Dedicated IPv6 **ашиглаагүй** (төлбөртэй).
+Free дээр 15 минут сул байвал унтаж, дараагийн нээлт удаан байна.

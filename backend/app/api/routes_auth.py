@@ -63,6 +63,18 @@ def _verify_google_access_token(access_token: str) -> dict[str, str]:
     if not settings.google_client_id.strip():
         raise HTTPException(status_code=503, detail="Google нэвтрэлт тохируулаагүй")
     try:
+        token_info = httpx.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"access_token": access_token},
+            timeout=10.0,
+        )
+        claims = token_info.json() if token_info.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Google нэвтрэлт амжилтгүй") from exc
+    client_id = settings.google_client_id.strip()
+    if not isinstance(claims, dict) or client_id not in {claims.get("aud"), claims.get("azp")}:
+        raise HTTPException(status_code=401, detail="Google нэвтрэлт амжилтгүй")
+    try:
         response = httpx.get(
             "https://www.googleapis.com/oauth2/v3/userinfo",
             headers={"Authorization": f"Bearer {access_token}"},

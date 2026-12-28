@@ -353,6 +353,9 @@ async def stt_transcribe(
         user_id=user_id or None,
     )
     audio = b""
+    if job.get("phase") == "error":
+        discard_job(order_id)
+        raise HTTPException(status_code=502, detail=str(job.get("error") or "Хөрвүүлэлт амжилтгүй"))
     _log.info(
         "stt transcribe accepted order=%s bytes=%s phase=%s",
         order_id,
@@ -384,6 +387,14 @@ def stt_result(
     order_id = (order_id or "").strip()
     if is_pending_uuid(uuid) and not order_id:
         order_id = order_id_from_pending(uuid)
+
+    owned = get_stt_order(order_id, access_token) if order_id and access_token else None
+    if not owned:
+        raise HTTPException(status_code=404, detail="Захиалга олдсонгүй")
+    _require_order_owner(owned, user)
+    bound_uuid = str(owned.get("chimege_uuid") or "").strip()
+    if uuid and not is_pending_uuid(uuid) and uuid != bound_uuid:
+        uuid = bound_uuid or pending_uuid(order_id)
 
     # Served transcript from a completed paid order (Chimege deletes UUID quickly).
     if order_id and access_token:

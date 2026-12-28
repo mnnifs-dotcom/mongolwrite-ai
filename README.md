@@ -22,7 +22,7 @@ cd frontend && npm install && npm run dev
 
 ## Production (нэг линк)
 
-Frontend болон API нэг порт дээр ажиллана. Hunspell толийг Docker build үед татна.
+Frontend болон API нэг порт дээр ажиллана. Hunspell толь `data/hunspell/*.gz` дотор багцлагдсан.
 
 ```bash
 cd frontend && NEXT_OUTPUT=export npm run build
@@ -36,15 +36,11 @@ docker build -t mongolwrite .
 docker run -p 8080:8080 mongolwrite
 ```
 
-Интернэтэд **үнэгүй** [Render Free](https://render.com):
+## Үнэгүй хостинг
 
-1. Dashboard → **New → Web Service** (Upgrade товч бүү дар)
-2. Энэ GitHub repo → Docker → **Instance type = Free**
-3. Secrets нэмээд custom domain залга
-
-Дэлгэрэнгүй: [`scripts/deploy-render.md`](scripts/deploy-render.md)
-
-> Fly.io `performance-1x` төлбөртэй байсан тул устгасан. Карт холбох / Upgrade хийх хэрэггүй.
+- Үндсэн: Grok Build Apps (`vercel.json`, `cursor-app.json`). Next.js хуудас болон FastAPI API нэг хаяг дээр ажиллаж, хэрэглэгч, төлбөр, толь бичгийн мэдээлэл Postgres-д (`DATABASE_URL`) хадгалагдана.
+- Нөөц: [Render Free](https://render.com) (`render.yaml`, `scripts/deploy-render.md`).
+- Төлбөртэй сервер, нэмэлт үйлчилгээ ашиглахгүй.
 
 ## Tests
 

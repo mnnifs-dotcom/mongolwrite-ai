@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from app.core import store
 from app.engine.confusables import _variants
 from app.engine.dictionary import DictionaryProvider, _FREQ_TRUST, _repo_root
 from app.engine.grammar import _glued_forms
@@ -42,6 +43,10 @@ _pending_bump: dict[str, dict[str, Any]] = {}
 
 
 def persist_dir() -> Path:
+    scratch = store.scratch_dir()
+    if scratch is not None:
+        scratch.mkdir(parents=True, exist_ok=True)
+        return scratch
     return _repo_root() / "data" / "persist"
 
 

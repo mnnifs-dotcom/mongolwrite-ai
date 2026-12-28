@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 
+from app.core import store
 from app.core.config import settings
 from app.engine.hunspell_candidates import harvest_safe
 from app.engine.metrics import record
@@ -26,6 +27,7 @@ def get_engine() -> LanguageEngine:
     if _engine is None:
         with _lock:
             if _engine is None:
+                store.pull(force=True)
                 _engine = LanguageEngine()
     return _engine
 
@@ -37,7 +39,7 @@ def _harvest_async(text: str) -> None:
     the start — full harvest of 1M chars would compete with the live check.
     If a harvest is already running, skip — do not queue CPU work behind checks.
     """
-    if len(text.strip()) < 3_000:
+    if len(text.strip()) < 3_000 or store.serverless():
         return
     if not _harvest_lock.acquire(blocking=False):
         return

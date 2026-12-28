@@ -23,8 +23,6 @@ COPY backend/app backend/app
 RUN pip install --no-cache-dir ./backend
 
 COPY data ./data
-COPY scripts ./scripts
-RUN python scripts/fetch_mn_dictionary.py
 
 COPY --from=frontend /web/out ./frontend/out
 

@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.core import store
 from app.core.config import settings
 
 
 def _key_path() -> Path:
+    scratch = store.scratch_dir()
+    if scratch is not None:
+        return scratch / ".openai_key"
     return Path(__file__).resolve().parents[3] / "data" / ".openai_key"
 
 

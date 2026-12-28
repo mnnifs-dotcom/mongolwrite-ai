@@ -17,7 +17,12 @@ const nextConfig: NextConfig = {
         trailingSlash: false,
       }
     : {
+        async redirects() {
+          return [{ source: "/aldaga-shalgah", destination: "/aldaa-shalgah", permanent: true }];
+        },
         async rewrites() {
+          // On the hosted deployment vercel.json routes /api to the Python service.
+          if (process.env.VERCEL || process.env.CURSOR_APP_ID) return [];
           const backend = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
           return [
             {

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.core import store
 from app.core.config import settings
 from app.engine.dictionary import persist_dir
 
@@ -31,6 +32,9 @@ def _path() -> Path:
 
 def _token_path() -> Path:
     """Optional secret file (chmod 600), same idea as OpenAI key."""
+    scratch = store.scratch_dir()
+    if scratch is not None:
+        return scratch / ".chimege_token"
     return Path(__file__).resolve().parents[3] / "data" / ".chimege_token"
 
 

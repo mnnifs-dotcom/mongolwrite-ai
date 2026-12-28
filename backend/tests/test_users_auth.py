@@ -119,6 +119,7 @@ def test_google_login_access_token(monkeypatch, tmp_path) -> None:
                 "email": "user@example.com",
                 "name": "Test User",
                 "picture": "https://example.com/a.png",
+                "aud": "test-client.apps.googleusercontent.com",
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())

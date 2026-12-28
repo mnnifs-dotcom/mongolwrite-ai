@@ -187,7 +187,7 @@ def test_restore_api_flow(tmp_path, monkeypatch) -> None:
                 "sub": "api-restore-1",
                 "email": "api-restore@example.com",
                 "name": "Api",
-                "picture": "",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com",
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())

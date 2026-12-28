@@ -288,10 +288,9 @@ def test_poll_result(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr("app.api.routes_stt.fetch_transcript", fake_fetch)
     client = _auth_client()
+    # A bare UUID without an owned, paid order must not read transcripts.
     response = client.get("/api/v1/stt/result", params={"uuid": "job-9"})
-    assert response.status_code == 200
-    assert response.json()["transcription"] == "сайн байна уу"
-    assert response.json()["progress_percent"] == 100
+    assert response.status_code == 404
 
 
 def test_normalize_transcription_rejoins_hyphen_linebreaks():

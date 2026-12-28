@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any
 
-from app.core import chimege
+from app.core import chimege, store
 from app.core.billing import (
     bind_stt_job,
     clear_stt_job,
@@ -172,6 +172,9 @@ def start_submit_job(
             local_audio = b""
             _drop_audio(order_id)
 
+    if store.serverless():
+        _runner()
+        return get_job(order_id) or {"phase": "queued", "order_id": order_id}
     # Prefer the running event loop's executor so FastAPI can return immediately.
     try:
         loop = asyncio.get_running_loop()

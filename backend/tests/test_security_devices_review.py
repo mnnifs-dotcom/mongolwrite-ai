@@ -101,6 +101,7 @@ def test_google_login_device_limit(monkeypatch, tmp_path) -> None:
                 "email": "user@example.com",
                 "name": "Test User",
                 "picture": "https://example.com/a.png",
+                "aud": "test-client.apps.googleusercontent.com",
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())
@@ -173,7 +174,7 @@ def test_session_check_still_blocks_unknown_device(monkeypatch, tmp_path) -> Non
                 "sub": "google-sub-block",
                 "email": "block@example.com",
                 "name": "Block",
-                "picture": "",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com",
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())
@@ -205,7 +206,7 @@ def test_logout_unregisters_current_device(tmp_path, monkeypatch) -> None:
                 "sub": "google-sub-2",
                 "email": "two@example.com",
                 "name": "Two",
-                "picture": "",
+                "picture": "", "aud": "test-client.apps.googleusercontent.com",
             }
 
     monkeypatch.setattr("app.api.routes_auth.httpx.get", lambda *args, **kwargs: FakeResponse())
@@ -243,12 +244,12 @@ def test_ai_key_requires_admin(monkeypatch, tmp_path) -> None:
 
 def test_production_blocks_default_admin_password(monkeypatch) -> None:
     monkeypatch.setattr("app.core.config.settings.app_env", "production")
-    monkeypatch.setattr("app.core.config.settings.admin_password", "Ilove@00")
+    monkeypatch.setattr("app.core.config.settings.admin_password", "unset-pass")
     monkeypatch.setattr("app.core.config.settings.secret_key", "change-me-in-production")
     monkeypatch.setattr("app.core.config.settings.admin_username", "Admin write")
     client = TestClient(app)
     response = client.post(
         "/api/v1/admin/login",
-        json={"username": "Admin write", "password": "Ilove@00"},
+        json={"username": "Admin write", "password": "unset-pass"},
     )
     assert response.status_code == 503
